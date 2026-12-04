@@ -3663,13 +3663,14 @@ export class BrowserCdpEngine {
     this: BrowserCdpEngine,
     timeoutMs = ACTION_TIMEOUT_MS,
     since = Date.now(),
+    committedDocumentLimitMs?: number,
   ): Effect.fn.Return<void, BrowserOperationError> {
     const deadline = Date.now() + timeoutMs;
     yield* this.#leaseEffect((send) =>
       Effect.gen({ self: this }, function* () {
         while (true) {
           const navigationGeneration = this.#navigationGeneration;
-          if (this.#contents.isLoading()) yield* this.#waitForDocumentReady(deadline);
+          if (this.#contents.isLoading()) yield* this.#waitForDocumentReady(deadline, committedDocumentLimitMs);
           const [contexts] = yield* Effect.all(
             [
               watchDomAcrossTargets(send, this.#snapshotTargets(), Math.min(deadline - Date.now(), 1_500)),
@@ -3706,17 +3707,25 @@ export class BrowserCdpEngine {
     );
   });
 
+  get documentLoading(): boolean {
+    return !this.#contents.isDestroyed() && !this.#documentReady();
+  }
+
   #documentReady(): boolean {
     return this.#readyDocument === this.#documentGeneration || !this.#contents.isLoading();
   }
 
-  #waitForDocumentReady(deadline: number): Effect.Effect<void, BrowserOperationError> {
+  #waitForDocumentReady(
+    deadline: number,
+    committedDocumentLimitMs = Number.POSITIVE_INFINITY,
+  ): Effect.Effect<void, BrowserOperationError> {
     return Effect.gen({ self: this }, function* () {
       if (this.#documentReady() || this.#readyWaitTimedOutDocument === this.#documentGeneration) return;
       const documentGeneration = this.#documentGeneration;
-      const ready = yield* waitForDocumentSignal(this.#contents, Math.max(1, deadline - Date.now()), () =>
-        this.#documentReady(),
-      );
+      const remaining = deadline - Date.now();
+      const limit =
+        this.#committedDocument === documentGeneration ? Math.min(remaining, committedDocumentLimitMs) : remaining;
+      const ready = yield* waitForDocumentSignal(this.#contents, Math.max(1, limit), () => this.#documentReady());
       if (ready) return;
       this.#readyWaitTimedOutDocument = documentGeneration;
       yield* this.#waitForLoadingKeepingCommittedDocument(1);
