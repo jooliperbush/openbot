@@ -3722,9 +3722,12 @@ export class BrowserCdpEngine {
     return Effect.gen({ self: this }, function* () {
       if (this.#documentReady() || this.#readyWaitTimedOutDocument === this.#documentGeneration) return;
       const documentGeneration = this.#documentGeneration;
-      const remaining = deadline - Date.now();
-      const limit =
-        this.#committedDocument === documentGeneration ? Math.min(remaining, committedDocumentLimitMs) : remaining;
+      yield* waitForDocumentSignal(
+        this.#contents,
+        Math.max(1, deadline - Date.now()),
+        () => this.#committedDocument === this.#documentGeneration || this.#documentReady(),
+      );
+      const limit = Math.min(deadline - Date.now(), committedDocumentLimitMs);
       const ready = yield* waitForDocumentSignal(this.#contents, Math.max(1, limit), () => this.#documentReady());
       if (ready) return;
       this.#readyWaitTimedOutDocument = documentGeneration;
@@ -4974,6 +4977,7 @@ const waitForDocumentSignal = Effect.fn("Browser.waitForDocumentSignal")(
       let timer: NodeJS.Timeout | undefined;
       const cleanup = () => {
         clearTimeout(timer);
+        contents.off("did-navigate", check);
         contents.off("dom-ready", check);
         contents.off("did-stop-loading", check);
         contents.off("destroyed", closed);
@@ -4987,6 +4991,7 @@ const waitForDocumentSignal = Effect.fn("Browser.waitForDocumentSignal")(
         if (contents.isDestroyed() || ready()) finish(true);
       };
       timer = setTimeout(() => finish(false), timeoutMs);
+      contents.on("did-navigate", check);
       contents.on("dom-ready", check);
       contents.on("did-stop-loading", check);
       contents.once("destroyed", closed);
