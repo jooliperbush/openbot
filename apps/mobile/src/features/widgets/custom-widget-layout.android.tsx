@@ -122,12 +122,17 @@ function customWidgetLayout(props: CustomWidgetProps, environment: WidgetEnviron
       const fixedW = node.children.reduce((sum, child) => sum + (child.flexH ? 0 : child.w), gapsOf(node));
       const shareW = share(innerW, fixedW, node.children.filter((child) => child.flexH).length);
       const least = node.children.map((child) => (child.flexH ? 0 : narrowest(child)));
-      const leastW = least.reduce((sum, value) => sum + value, gapsOf(node));
-      const kept = fixedW > innerW ? Math.max(0, innerW - leastW) / Math.max(1, fixedW - leastW) : 1;
-      return node.children.map((child, index) => {
-        const min = least[index] ?? 0;
-        return child.flexH ? shareW : Math.floor(min + Math.max(0, child.w - min) * kept);
-      });
+      const widthsUpTo = (limit: number) =>
+        node.children.map((child, index) =>
+          child.flexH ? shareW : Math.max(least[index] ?? 0, Math.min(child.w, limit)),
+        );
+      if (fixedW <= innerW) return widthsUpTo(innerW);
+      let limit = 0;
+      for (let step = innerW / 2; step >= 0.5; step /= 2) {
+        const total = widthsUpTo(limit + step).reduce((sum, value) => sum + value, gapsOf(node));
+        if (total <= innerW) limit += step;
+      }
+      return widthsUpTo(Math.floor(limit));
     };
     const naturalHeight = (node: DesignNode, w: number): number => {
       if (node.type === "spacer") return node.axis === "v" ? node.size : 0;
@@ -170,7 +175,7 @@ function customWidgetLayout(props: CustomWidgetProps, environment: WidgetEnviron
           fillsWidth: node.axis === "h" ? takesRest : node.flexH,
           fillsHeight: parentHeightIsSet && (node.axis !== "v" || takesRest),
           parentHeightIsSet,
-          narrowed: node.axis === "h" && !child.flexH && w < Math.floor(child.w),
+          narrowed: node.axis === "h" && !child.flexH && w < child.w,
         };
       });
     };
