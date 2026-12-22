@@ -19,8 +19,9 @@ private let voiceIntentLog = Logger(subsystem: "run.openbot.mobile", category: "
 // The snippets that show the cards need iOS 26 (`SnippetIntent`), so an older iOS has no shortcuts.
 //
 // iOS reads the names and the phrases of the shortcuts when the app is built, so they are English
-// here and not from the `@openbot/i18n` catalog. The text of the cards is from the catalog: the app
-// writes it to `shortcuts.json`.
+// here. `src/shared/native-names.ts` gives each name its key in the `@openbot/i18n` catalog, and
+// `native-locales.js` puts the translations into the build. The phrases have no translation. The text
+// of the cards is from the catalog: the app writes it to `shortcuts.json`.
 
 /// Why a shortcut cannot run now. The card names the reason and has one button.
 enum ShortcutNotice: String {
