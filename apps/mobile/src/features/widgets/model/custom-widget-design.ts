@@ -411,10 +411,25 @@ function box(key: string, w: number, h: number, flexH: boolean, flexV: boolean):
   return { key, w, h, flexH, flexV };
 }
 
+function growsTall(node: DesignNode): boolean {
+  if (node.type === "picture") return node.flexV;
+  if (node.type !== "stack") return false;
+  if (node.children.some(growsTall)) return true;
+  return node.h <= node.padding * 2 && node.children.some((child) => child.type !== "spacer" && child.flexV);
+}
+
 function stackSizers(axis: DesignAxis, children: DesignNode[]): DesignNode[] {
   if (axis !== "z") return children;
-  const sizers = children.filter((child) => !(child.flexH && child.flexV));
+  const sizers = children.filter((child) => !(child.flexH && child.flexV) || growsTall(child));
   return sizers.length > 0 ? sizers : children;
+}
+
+function yieldSpacers(axis: DesignAxis, fill: boolean, children: DesignNode[]): DesignNode[] {
+  if (axis === "z") return children;
+  const flexible = children.filter((child) => child.type !== "spacer" && (axis === "h" ? child.flexH : child.flexV));
+  const keepsSpacers = fill && flexible.some((child) => child.type !== "stack" || child.fill);
+  if (flexible.length === 0 || keepsSpacers) return children;
+  return children.map((child) => (child.type === "spacer" ? { ...child, flexH: false, flexV: false } : child));
 }
 
 function chartShares(values: readonly number[]): number[] {
@@ -455,14 +470,15 @@ function resolveNode(
       const axis: DesignAxis = node.type === "vstack" ? "v" : node.type === "hstack" ? "h" : "z";
       const background = node.background ? paintOf(node.background, ground, "back") : null;
       const inner = background ? groundOf(background) : ground;
-      const children = node.children.flatMap((child, index) => {
+      const fill = node.fill === true;
+      const resolvedChildren = node.children.flatMap((child, index) => {
         const resolved = resolveNode(child, `${key}.${index}`, inner, axis, context);
         return resolved ? [resolved] : [];
       });
+      const children = yieldSpacers(axis, fill, resolvedChildren);
       const padding = node.padding ?? 0;
       const spacing = node.spacing ?? WIDGET_STACK_SPACING;
       const gaps = spacing * Math.max(0, children.length - 1);
-      const fill = node.fill === true;
       const wide = fill || stackSizers(axis, children).some((child) => child.type !== "spacer" && child.flexH);
       const width =
         axis === "h"
@@ -472,7 +488,7 @@ function resolveNode(
         axis === "v"
           ? children.reduce((sum, child) => sum + child.h, 0) + gaps
           : Math.max(0, ...children.map((child) => child.h));
-      return {
+      const stack: DesignStack = {
         ...box(key, width + padding * 2, height + padding * 2, wide, fill),
         type: "stack",
         axis,
@@ -486,6 +502,7 @@ function resolveNode(
         pinned: !fill && axis !== "z" && children.some((child) => child.type === "spacer"),
         children,
       };
+      return { ...stack, flexV: fill || growsTall(stack) };
     }
     case "text": {
       const style = WIDGET_TEXT_STYLES[node.style];
@@ -836,7 +853,9 @@ function familyProps(
   dim: number,
 ): DesignFamilyProps {
   const size = WIDGET_FAMILY_SIZES[family];
-  const resolved = resolveNode(input.design.families[family], family, groundOf(background), "v", context);
+  const design = input.design.families[family];
+  const filled = "children" in design ? { ...design, fill: true } : design;
+  const resolved = resolveNode(filled, family, groundOf(background), "v", context);
   const root = rootStack(
     resolved ?? { ...box(`${family}.empty`, 0, 0, false, true), type: "spacer", size: 0, axis: "v" },
     `${family}.root`,
