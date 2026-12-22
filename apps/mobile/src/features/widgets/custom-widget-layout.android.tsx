@@ -98,44 +98,58 @@ function customWidgetLayout(props: CustomWidgetProps, environment: WidgetEnviron
     const artOf = (art: DesignArt) => props.dir + (dark ? art.dark : art.light);
     const weightOf = (weight: string) => (weight === "regular" ? "400" : weight === "medium" ? "500" : "700");
     const alignOf = (align: string) => (align === "center" ? "center" : align === "end" ? "end" : "start");
-    const naturalHeight = (node: DesignNode): number => {
+    const share = (total: number, taken: number, count: number) =>
+      count > 0 ? Math.max(0, Math.floor((total - taken) / count)) : 0;
+    const gapsOf = (node: DesignStack) => node.spacing * Math.max(0, node.children.length - 1);
+    const widthsOf = (node: DesignStack, w: number): number[] => {
+      const innerW = Math.max(0, w - node.padding * 2);
+      if (node.axis !== "h") return node.children.map((child) => (child.flexH ? innerW : Math.min(child.w, innerW)));
+      const fixedW = node.children.reduce((sum, child) => sum + (child.flexH ? 0 : child.w), gapsOf(node));
+      const shareW = share(innerW, fixedW, node.children.filter((child) => child.flexH).length);
+      let left = innerW;
+      return node.children.map((child) => {
+        const used = Math.min(child.flexH ? shareW : child.w, left);
+        left = Math.max(0, left - used - node.spacing);
+        return used;
+      });
+    };
+    const naturalHeight = (node: DesignNode, w: number): number => {
       if (node.type === "spacer") return node.axis === "v" ? node.size : 0;
+      if (node.type === "text") {
+        const needed = Math.max(1, Math.ceil(Math.ceil(node.text.length * node.size * 0.55) / Math.max(1, w)));
+        return node.line * (node.lines > 0 ? Math.min(needed, node.lines) : needed);
+      }
       if (node.type !== "stack") return node.flexV ? 0 : node.h;
-      const heights = node.children.map(naturalHeight);
+      const widths = widthsOf(node, w);
+      const heights = node.children.map((child, index) => naturalHeight(child, widths[index] ?? 0));
       const content =
-        node.axis === "v"
-          ? heights.reduce((sum, value) => sum + value, node.spacing * Math.max(0, heights.length - 1))
-          : Math.max(0, ...heights);
+        node.axis === "v" ? heights.reduce((sum, value) => sum + value, gapsOf(node)) : Math.max(0, ...heights);
       return content + node.padding * 2;
     };
-    const stretches = (node: DesignNode, h: number) =>
+    const stretches = (node: DesignNode, slot: Slot) =>
       node.type !== "stack" ||
-      (naturalHeight(node) < h &&
-        (node.background !== null || (node.axis === "v" && node.children.some((child) => child.type === "spacer"))));
+      (naturalHeight(node, slot.w) < slot.h &&
+        node.axis === "v" &&
+        node.children.some((child) => child.type === "spacer"));
     const heightIsSet = (node: DesignNode, slot: Slot) =>
-      node.flexV && (slot.fillsHeight || slot.parentHeightIsSet || stretches(node, slot.h));
+      node.flexV && (slot.fillsHeight || slot.parentHeightIsSet || stretches(node, slot));
     const flex = (node: DesignNode, slot: Slot): Modifier[] => [
       ...(node.flexH ? [slot.fillsWidth ? fillMaxWidth() : width(Math.max(1, slot.w))] : []),
       ...(heightIsSet(node, slot) ? [slot.fillsHeight ? fillMaxHeight() : height(Math.max(1, slot.h))] : []),
     ];
-    const share = (total: number, taken: number, count: number) =>
-      count > 0 ? Math.max(0, Math.floor((total - taken) / count)) : 0;
     const slotsOf = (node: DesignStack, slot: Slot, split: boolean): Slot[] => {
-      const innerW = Math.max(0, slot.w - node.padding * 2);
       const innerH = Math.max(0, slot.h - node.padding * 2);
-      const gaps = node.spacing * Math.max(0, node.children.length - 1);
-      const fixedW = node.children.reduce((sum, child) => sum + (child.flexH ? 0 : child.w), gaps);
-      const fixedH = node.children.reduce((sum, child) => sum + (child.flexV ? 0 : child.h), gaps);
-      const shareW =
-        node.axis === "h" ? share(innerW, fixedW, node.children.filter((child) => child.flexH).length) : innerW;
+      const widths = widthsOf(node, slot.w);
+      const heights = node.children.map((child, index) => (child.flexV ? 0 : naturalHeight(child, widths[index] ?? 0)));
+      const fixedH = heights.reduce((sum, value) => sum + value, gapsOf(node));
       const shareH =
         node.axis === "v" ? share(innerH, fixedH, node.children.filter((child) => child.flexV).length) : innerH;
       const parentHeightIsSet = heightIsSet(node, slot);
       return node.children.map((child, index) => {
         const takesRest = !split && index === node.children.length - 1;
         return {
-          w: child.flexH ? shareW : Math.min(child.w, innerW),
-          h: child.flexV ? shareH : Math.min(child.h, innerH),
+          w: widths[index] ?? 0,
+          h: child.flexV ? shareH : Math.min(heights[index] ?? 0, innerH),
           fillsWidth: node.axis === "h" ? takesRest : node.flexH,
           fillsHeight: parentHeightIsSet && (node.axis !== "v" || takesRest),
           parentHeightIsSet,
@@ -264,7 +278,8 @@ function customWidgetLayout(props: CustomWidgetProps, environment: WidgetEnviron
           const sizing = flex(node, slot);
           const inset = node.padding > 0 ? [paddingAll(node.padding)] : [];
           const round = node.radius > 0 ? [cornerRadius(node.radius)] : [];
-          if (!node.art)
+          const growsWithContent = node.background !== null && node.flexV && !heightIsSet(node, slot);
+          if (!node.art && !growsWithContent)
             return stackBody(node, slot, [
               ...sizing,
               ...(node.background ? [background(colorOf(node.background))] : []),
@@ -276,17 +291,28 @@ function customWidgetLayout(props: CustomWidgetProps, environment: WidgetEnviron
           return (
             <Box
               key={node.key}
+              contentAlignment={
+                node.axis === "v" || node.align === "start"
+                  ? "topStart"
+                  : node.align === "end"
+                    ? "bottomStart"
+                    : "centerStart"
+              }
               modifiers={[...sizing, ...(node.background ? [background(colorOf(node.background))] : []), ...round]}
             >
-              <Image
-                key="art"
-                source={{ uri: artOf(node.art) }}
-                contentScale="fillBounds"
-                modifiers={[
-                  ...(node.flexH ? across : [width(Math.max(1, slot.w))]),
-                  ...(down.length > 0 ? down : [height(Math.max(1, slot.h))]),
-                ]}
-              />
+              {node.art ? (
+                <Image
+                  key="art"
+                  source={{ uri: artOf(node.art) }}
+                  contentScale="fillBounds"
+                  modifiers={[
+                    ...(node.flexH ? across : [width(Math.max(1, slot.w))]),
+                    ...(down.length > 0 ? down : [height(Math.max(1, slot.h))]),
+                  ]}
+                />
+              ) : (
+                <Spacer key="art" modifiers={[height(Math.max(1, slot.h))]} />
+              )}
               {stackBody(node, slot, [...across, ...down, ...inset])}
             </Box>
           );
