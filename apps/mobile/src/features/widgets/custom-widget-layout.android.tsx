@@ -87,7 +87,14 @@ function customWidgetLayout(props: CustomWidgetProps, environment: WidgetEnviron
     const tree =
       design.families[widthDp < 250 ? "small" : heightDp < 250 ? "medium" : heightDp < 450 ? "large" : "extraLarge"];
     type Modifier = ReturnType<typeof width>;
-    type Slot = { w: number; h: number; fillsWidth: boolean; fillsHeight: boolean; parentHeightIsSet: boolean };
+    type Slot = {
+      w: number;
+      h: number;
+      fillsWidth: boolean;
+      fillsHeight: boolean;
+      parentHeightIsSet: boolean;
+      narrowed: boolean;
+    };
     type Placed = { node: DesignNode; slot: Slot };
     const colorsOf = (paint: DesignPaint) => (dark ? paint.dark : paint.light);
     const colorOf = (paint: DesignPaint) => {
@@ -101,22 +108,31 @@ function customWidgetLayout(props: CustomWidgetProps, environment: WidgetEnviron
     const share = (total: number, taken: number, count: number) =>
       count > 0 ? Math.max(0, Math.floor((total - taken) / count)) : 0;
     const gapsOf = (node: DesignStack) => node.spacing * Math.max(0, node.children.length - 1);
+    const narrowest = (node: DesignNode): number => {
+      if (node.type === "text" || node.type === "date") return 0;
+      if (node.type !== "stack") return node.flexH ? 0 : node.w;
+      const widths = node.children.map(narrowest);
+      const content =
+        node.axis === "h" ? widths.reduce((sum, value) => sum + value, gapsOf(node)) : Math.max(0, ...widths);
+      return content + node.padding * 2;
+    };
     const widthsOf = (node: DesignStack, w: number): number[] => {
       const innerW = Math.max(0, w - node.padding * 2);
       if (node.axis !== "h") return node.children.map((child) => (child.flexH ? innerW : Math.min(child.w, innerW)));
       const fixedW = node.children.reduce((sum, child) => sum + (child.flexH ? 0 : child.w), gapsOf(node));
       const shareW = share(innerW, fixedW, node.children.filter((child) => child.flexH).length);
-      let left = innerW;
-      return node.children.map((child) => {
-        const used = Math.min(child.flexH ? shareW : child.w, left);
-        left = Math.max(0, left - used - node.spacing);
-        return used;
+      const least = node.children.map((child) => (child.flexH ? 0 : narrowest(child)));
+      const leastW = least.reduce((sum, value) => sum + value, gapsOf(node));
+      const kept = fixedW > innerW ? Math.max(0, innerW - leastW) / Math.max(1, fixedW - leastW) : 1;
+      return node.children.map((child, index) => {
+        const min = least[index] ?? 0;
+        return child.flexH ? shareW : Math.floor(min + Math.max(0, child.w - min) * kept);
       });
     };
     const naturalHeight = (node: DesignNode, w: number): number => {
       if (node.type === "spacer") return node.axis === "v" ? node.size : 0;
       if (node.type === "text") {
-        const needed = Math.max(1, Math.ceil(Math.ceil(node.text.length * node.size * 0.55) / Math.max(1, w)));
+        const needed = Math.max(1, Math.ceil(node.w / Math.max(1, w)));
         return node.line * (node.lines > 0 ? Math.min(needed, node.lines) : needed);
       }
       if (node.type !== "stack") return node.flexV ? 0 : node.h;
@@ -134,7 +150,7 @@ function customWidgetLayout(props: CustomWidgetProps, environment: WidgetEnviron
     const heightIsSet = (node: DesignNode, slot: Slot) =>
       node.flexV && (slot.fillsHeight || slot.parentHeightIsSet || stretches(node, slot));
     const flex = (node: DesignNode, slot: Slot): Modifier[] => [
-      ...(node.flexH ? [slot.fillsWidth ? fillMaxWidth() : width(Math.max(1, slot.w))] : []),
+      ...(node.flexH || slot.narrowed ? [slot.fillsWidth ? fillMaxWidth() : width(Math.max(1, slot.w))] : []),
       ...(heightIsSet(node, slot) ? [slot.fillsHeight ? fillMaxHeight() : height(Math.max(1, slot.h))] : []),
     ];
     const slotsOf = (node: DesignStack, slot: Slot, split: boolean): Slot[] => {
@@ -147,12 +163,14 @@ function customWidgetLayout(props: CustomWidgetProps, environment: WidgetEnviron
       const parentHeightIsSet = heightIsSet(node, slot);
       return node.children.map((child, index) => {
         const takesRest = !split && index === node.children.length - 1;
+        const w = widths[index] ?? 0;
         return {
-          w: widths[index] ?? 0,
+          w,
           h: child.flexV ? shareH : Math.min(heights[index] ?? 0, innerH),
           fillsWidth: node.axis === "h" ? takesRest : node.flexH,
           fillsHeight: parentHeightIsSet && (node.axis !== "v" || takesRest),
           parentHeightIsSet,
+          narrowed: node.axis === "h" && !child.flexH && w < Math.floor(child.w),
         };
       });
     };
@@ -286,7 +304,7 @@ function customWidgetLayout(props: CustomWidgetProps, environment: WidgetEnviron
               ...round,
               ...inset,
             ]);
-          const across = node.flexH ? [fillMaxWidth()] : [];
+          const across = node.flexH || slot.narrowed ? [fillMaxWidth()] : [];
           const down = heightIsSet(node, slot) ? [fillMaxHeight()] : [];
           return (
             <Box
@@ -306,7 +324,7 @@ function customWidgetLayout(props: CustomWidgetProps, environment: WidgetEnviron
                   source={{ uri: artOf(node.art) }}
                   contentScale="fillBounds"
                   modifiers={[
-                    ...(node.flexH ? across : [width(Math.max(1, slot.w))]),
+                    ...(across.length > 0 ? across : [width(Math.max(1, slot.w))]),
                     ...(down.length > 0 ? down : [height(Math.max(1, slot.h))]),
                   ]}
                 />
@@ -475,6 +493,7 @@ function customWidgetLayout(props: CustomWidgetProps, environment: WidgetEnviron
             fillsWidth: true,
             fillsHeight: true,
             parentHeightIsSet: true,
+            narrowed: false,
           })}
         </Box>
       </Box>

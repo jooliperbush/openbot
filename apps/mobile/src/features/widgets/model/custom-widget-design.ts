@@ -403,8 +403,12 @@ function iconValue(value: WidgetValue): WidgetIconName | undefined {
   return isIconName(value) ? value : undefined;
 }
 
+const FIRST_WIDE_CHARACTER = 0x2e80;
+
 function textWidth(text: string, size: number): number {
-  return Math.ceil(text.length * size * 0.55);
+  const characters = [...text];
+  const wide = characters.filter((character) => (character.codePointAt(0) ?? 0) >= FIRST_WIDE_CHARACTER).length;
+  return Math.ceil((wide + (characters.length - wide) * 0.55) * size);
 }
 
 function box(key: string, w: number, h: number, flexH: boolean, flexV: boolean): DesignBox {
@@ -669,6 +673,7 @@ function share(total: number, fixed: number, count: number): number {
 }
 
 function place(node: DesignNode, width: number, height: number): void {
+  if (node.type === "text") return;
   node.w = Math.max(0, Math.round(node.flexH ? width : Math.min(node.w, width)));
   node.h = Math.max(0, Math.round(node.flexV ? height : Math.min(node.h, height)));
   if (node.type !== "stack") return;
