@@ -1,4 +1,7 @@
-import type { AppMobileMessages } from "@openbot/i18n/mobile";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { TRANSLATED_LOCALES, type TranslatedLocale } from "@openbot/i18n";
+import { type AppMobileMessages, mobileTranslateFor } from "@openbot/i18n/mobile";
 
 type KeyOfEnglishText = {
   readonly [Key in keyof AppMobileMessages as AppMobileMessages[Key] & string]?: Key;
@@ -40,3 +43,38 @@ export const NATIVE_NAMES = {
   "Starts a voice conversation with the agent that you chose in OpenBot Settings > Shortcuts.":
     "mobile.settings.shortcuts.talk.description",
 } as const satisfies KeyOfEnglishText;
+
+export const NATIVE_NAMES_FILE = "apps/mobile/plugins/native-names.json";
+
+const PATH = resolve(import.meta.dirname, "..", NATIVE_NAMES_FILE);
+
+export const iosLanguageTag = (locale: TranslatedLocale): string => (locale === "zh" ? "zh-Hans" : locale);
+
+const iosPlaceholder = (name: string): string => ["$", "{", name, "}"].join("");
+
+export function nativeNames(locale: TranslatedLocale): ReadonlyMap<string, string> {
+  const translate = mobileTranslateFor(locale);
+  const message = iosPlaceholder("message");
+  return new Map(
+    Object.entries(NATIVE_NAMES).map(([english, key]) => [
+      english.replace("{message}", message),
+      key === "mobile.settings.shortcuts.message.summary" ? translate(key, { message }) : translate(key),
+    ]),
+  );
+}
+
+function expectedNames(): string {
+  const locales = TRANSLATED_LOCALES.map((locale) => [
+    iosLanguageTag(locale),
+    { ios: { "Localizable.strings": Object.fromEntries(nativeNames(locale)) } },
+  ]);
+  return `${JSON.stringify(Object.fromEntries(locales), null, 2)}\n`;
+}
+
+export function nativeNamesStale(): boolean {
+  return !existsSync(PATH) || readFileSync(PATH, "utf8") !== expectedNames();
+}
+
+export function writeNativeNames(): void {
+  if (nativeNamesStale()) writeFileSync(PATH, expectedNames());
+}

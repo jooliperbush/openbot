@@ -28,6 +28,7 @@ const config: KnipConfig = {
     "cmake",
     "ccache",
     "otool",
+    "plutil",
     "install_name_tool",
     "ldd",
     "taskkill.exe",

@@ -40,8 +40,6 @@ const PROBE_INTERVAL_MS = 5_000;
 const RUNTIME_INPUTS = [
   "apps/mobile/app.json",
   "apps/mobile/app.config.js",
-  "apps/mobile/native-locales.js",
-  "apps/mobile/src/shared/native-names.ts",
   "apps/mobile/eas.json",
   "apps/mobile/package.json",
   "apps/mobile/fingerprint.config.js",

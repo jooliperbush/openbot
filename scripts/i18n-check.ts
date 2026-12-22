@@ -6,6 +6,7 @@ import { TRANSLATED_LOCALES } from "@openbot/i18n";
 import { matchingSourceKeys } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
 import { HANT_LOCALE, HANT_SOURCE_LOCALE, staleHantFiles, writeHantCatalog } from "./i18n-hant";
+import { NATIVE_NAMES_FILE, nativeNamesStale, writeNativeNames } from "./mobile-native-names";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const MESSAGES = resolve(ROOT, "packages/i18n/src/messages");
@@ -208,7 +209,11 @@ const fix = process.argv.includes("--fix");
 
 if (fix) {
   writeHantCatalog();
+  writeNativeNames();
 } else {
+  if (nativeNamesStale()) {
+    failures.push(`${NATIVE_NAMES_FILE} is not made from the catalog. Run \`bun run i18n:check --fix\`.`);
+  }
   for (const path of staleHantFiles()) {
     failures.push(`${path} is not made from ${HANT_SOURCE_LOCALE}. Run \`bun run i18n:check --fix\`.`);
   }

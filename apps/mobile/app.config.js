@@ -1,6 +1,6 @@
 const { existsSync } = require("node:fs");
 const { join } = require("node:path");
-const locales = require("./native-locales");
+const locales = require("./plugins/native-names.json");
 
 // Android notifications come through Firebase Cloud Messaging, which needs the Firebase file of the
 // app. The file is optional, so the app builds before the Firebase project exists, and such a build

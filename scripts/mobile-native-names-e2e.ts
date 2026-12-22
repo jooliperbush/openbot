@@ -3,9 +3,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join, resolve } from "node:path";
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { TRANSLATED_LOCALES } from "@openbot/i18n";
-import { mobileTranslateFor } from "@openbot/i18n/mobile";
 import { createOpenBotLogger } from "@openbot/logging";
-import { NATIVE_NAMES } from "../apps/mobile/src/shared/native-names";
+import { iosLanguageTag, NATIVE_NAMES, nativeNames } from "./mobile-native-names";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const MOBILE = join(ROOT, "apps/mobile");
@@ -15,7 +14,6 @@ const TARGETS = ["OpenBot", "ExpoWidgetsTarget"];
 const logger = createOpenBotLogger("mobile-native-names-e2e");
 
 const failures: string[] = [];
-const nativeText = (text: string) => text.replaceAll("{", "$".concat("{"));
 
 function check(passed: boolean, message: string): void {
   if (!passed) failures.push(message);
@@ -86,16 +84,11 @@ try {
     );
   }
 
-  const languages = TRANSLATED_LOCALES.map((locale) => ({ locale, tag: locale === "zh" ? "zh-Hans" : locale }));
+  const languages = TRANSLATED_LOCALES.map((locale) => ({ locale, tag: iosLanguageTag(locale) }));
   for (const { locale, tag } of languages) {
     const strings = plistJson(join(IOS, `OpenBot/Supporting/${tag}.lproj/Localizable.strings`));
-    const translate = mobileTranslateFor(locale);
-    for (const [english, key] of Object.entries(NATIVE_NAMES)) {
-      const expected =
-        key === "mobile.settings.shortcuts.message.summary"
-          ? translate(key, { message: nativeText("{message}") })
-          : translate(key);
-      const actual = strings[nativeText(english)];
+    for (const [english, expected] of nativeNames(locale)) {
+      const actual = strings[english];
       check(actual === expected, `${tag}: "${english}" is ${JSON.stringify(actual)}, not "${expected}".`);
     }
   }
