@@ -411,6 +411,12 @@ function box(key: string, w: number, h: number, flexH: boolean, flexV: boolean):
   return { key, w, h, flexH, flexV };
 }
 
+function stackSizers(axis: DesignAxis, children: DesignNode[]): DesignNode[] {
+  if (axis !== "z") return children;
+  const sizers = children.filter((child) => !(child.flexH && child.flexV));
+  return sizers.length > 0 ? sizers : children;
+}
+
 function chartShares(values: readonly number[]): number[] {
   const low = Math.min(0, ...values);
   const span = Math.max(...values) - low || 1;
@@ -457,6 +463,7 @@ function resolveNode(
       const spacing = node.spacing ?? WIDGET_STACK_SPACING;
       const gaps = spacing * Math.max(0, children.length - 1);
       const fill = node.fill === true;
+      const wide = fill || stackSizers(axis, children).some((child) => child.type !== "spacer" && child.flexH);
       const width =
         axis === "h"
           ? children.reduce((sum, child) => sum + child.w, 0) + gaps
@@ -466,7 +473,7 @@ function resolveNode(
           ? children.reduce((sum, child) => sum + child.h, 0) + gaps
           : Math.max(0, ...children.map((child) => child.h));
       return {
-        ...box(key, width + padding * 2, height + padding * 2, fill, fill),
+        ...box(key, width + padding * 2, height + padding * 2, wide, fill),
         type: "stack",
         axis,
         align: node.align ?? (axis === "v" ? "start" : "center"),
