@@ -160,7 +160,7 @@ import {
 } from "../model/message-file-target";
 import { messageTime } from "../model/message-time";
 import { isOutboxRowId } from "../model/outbox";
-import { isStreamingReply } from "../model/reply-reveal";
+import { isReplyInProgress, isStreamingReply, savedChatWorks } from "../model/reply-reveal";
 import { uploadProgressAt } from "../model/upload-progress";
 import { ChatAgentNotice } from "./chat-agent-notice";
 import { type AttachmentTint, ChatAttachmentView } from "./chat-attachment";
@@ -2664,7 +2664,7 @@ export const ChatMessageList = memo(function ChatMessageList({
     );
     const replying = messages.some(
       (message) =>
-        isStreamingReply(message) &&
+        isReplyInProgress(message) &&
         message.kind === "message" &&
         message.body.trim() &&
         (!activity?.agentId || !message.speaker || message.speaker.id === activity.agentId),
@@ -2713,8 +2713,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         ? target
         : undefined;
     const turnId = activity?.turnId ?? activeTurnId;
-    if (!(activity || sending || awaitingTurn || activeTurnId || messages.some(isStreamingReply) || pendingReveal))
-      return null;
+    if (!(activity || sending || awaitingTurn || savedChatWorks(messages, activeTurnId) || pendingReveal)) return null;
     return {
       key: activity?.agentId ?? activityAgent?.id ?? target.id,
       label: activityLabel,
