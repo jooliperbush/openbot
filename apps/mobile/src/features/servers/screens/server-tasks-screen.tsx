@@ -5,7 +5,6 @@ import { Separator, Typography } from "heroui-native";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated, { Easing, LinearTransition, ReduceMotion } from "react-native-reanimated";
-import { createListOrderHold } from "@/features/agents/components/use-list-order-hold";
 import { useAttentionQueue } from "@/features/agents/model/use-attention-queue";
 import { DRAFT_THREAD_ID } from "@/features/chat/components/chat-thread-menu";
 import { useServerThreadReads } from "@/features/chat/components/use-agent-thread-reads";
@@ -19,10 +18,11 @@ import {
   serverThreadItems,
   type ThreadListItem,
   type ThreadOrder,
-  withHeldThreads,
 } from "@/features/servers/model/thread-list";
+import { useHeldThreads } from "@/features/servers/model/use-held-threads";
 import { useServerTasks } from "@/features/servers/model/use-server-tasks";
 import { useThreadActions } from "@/features/servers/model/use-thread-actions";
+import { useThreadsLoading } from "@/features/servers/model/use-threads-loading";
 import { useHeldOrder, useOrderVisit } from "@/features/workspace/components/use-held-order";
 import { useThreadWaits } from "@/features/workspace/components/use-live-workspace";
 import { useMobileWorkspaceSelector } from "@/features/workspace/context/mobile-workspace-context";
@@ -43,10 +43,6 @@ const LIST_REFLOW = LinearTransition.duration(240)
   .reduceMotion(ReduceMotion.System);
 
 const itemKey = (item: ThreadListItem) => item.key;
-
-function sameTasks(previous: readonly AgentTask[], next: readonly AgentTask[]): boolean {
-  return previous.length === next.length && previous.every((task, index) => task === next[index]);
-}
 
 const WAIT_REASONS: readonly MobileAgentWaitReason[] = ["question", "approval", "takeover"];
 
@@ -76,7 +72,7 @@ export function ServerTasksScreen() {
     (workspace) => workspace.servers.find((item) => item.id === serverId)?.name,
   );
   const hasServer = serverName !== undefined;
-  const { agents, tasks, online, supported, ready, isFetching, retry } = useServerTasks(serverId, { agentId });
+  const { agents, tasks, online, supported, ready, retry } = useServerTasks(serverId, { agentId });
   const [showAllClosed, setShowAllClosed] = useState(false);
   const threadActions = useThreadActions(serverId);
   const serverReads = useServerThreadReads(serverId, tasks);
@@ -108,8 +104,7 @@ export function ServerTasksScreen() {
     latest.current = { open, run: threadActions.run };
   });
   const openTask = useCallback((task: AgentTask) => latest.current.open(task), []);
-  const [, setReleased] = useState(0);
-  const [touchHold] = useState(() => createListOrderHold(() => setReleased((count) => count + 1)));
+  const { hold: touchHold, shownTasks } = useHeldThreads(tasks);
   const runAction = useCallback(
     (task: AgentTask, id: string) => {
       touchHold.cancel();
@@ -136,10 +131,6 @@ export function ServerTasksScreen() {
         : !ready && tasks.length === 0
           ? t("mobile.server.threads.loading")
           : null;
-  const [shownTasks, setShownTasks] = useState(tasks);
-  const listedTasks = touchHold.holds() ? withHeldThreads(shownTasks, tasks) : tasks;
-  if (listedTasks !== tasks) touchHold.defer();
-  if (shownTasks !== listedTasks && !sameTasks(shownTasks, listedTasks)) setShownTasks(listedTasks);
   const unreadKey = threadReads
     ? shownTasks
         .flatMap((task) => {
@@ -171,15 +162,10 @@ export function ServerTasksScreen() {
     (held: ThreadOrder | null) => extendThreadOrder(held, shownTasks, signals),
     [shownTasks, signals],
   );
-  const loaded =
-    ready &&
-    !isFetching() &&
-    serverReads.ready &&
-    !serverReads.isFetching() &&
-    !attentionQueue.isPending &&
-    !attentionQueue.isFetching();
   const visit = useOrderVisit(serverId, agentId ?? "");
-  const order = useHeldOrder(visit, loaded || touchHold.holds(), extendOrder);
+  const loading = useThreadsLoading(serverId, visit);
+  const loaded = !loading && ready && serverReads.ready && !attentionQueue.isPending;
+  const order = useHeldOrder(visit, loaded, extendOrder);
   useEffect(() => {
     if (visit === null) touchHold.cancel();
   }, [visit, touchHold]);

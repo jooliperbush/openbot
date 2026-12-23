@@ -16,7 +16,6 @@ export interface ServerTasks {
   online: boolean;
   supported: boolean;
   ready: boolean;
-  isFetching: () => boolean;
   retry: (() => void) | null;
 }
 
@@ -70,7 +69,6 @@ export function useServerTaskLists(
     online,
     supported,
     ready: lists.every((list) => list.data !== undefined || list.isError),
-    isFetching: () => lists.some((list) => list.isFetching),
     retry:
       failed.length > 0
         ? () => {
