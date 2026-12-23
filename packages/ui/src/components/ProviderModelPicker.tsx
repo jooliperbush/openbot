@@ -140,6 +140,10 @@ const PICKER_GUTTER = 8;
 const PICKER_WINDOW_MARGIN = 8;
 const PICKER_FRAME_HEIGHT = 146;
 const PICKER_ROW_HEIGHT = 30;
+const PICKER_GROUP_HEIGHT = 32;
+const PICKER_SPEED_HEIGHT = 36;
+const PICKER_RAIL_FRAME_HEIGHT = 14;
+const PICKER_RAIL_ICON_HEIGHT = 40;
 const PICKER_MIN_HEIGHT = 226;
 const PICKER_MAX_HEIGHT = 520;
 
@@ -161,15 +165,14 @@ function visibleSpan(container: HTMLElement | undefined): { top: number; bottom:
 function pickerSide(
   anchor: HTMLElement | undefined,
   container: HTMLElement | undefined,
-  longestList: number,
+  contentHeight: number,
 ): PickerSide {
   if (!anchor) return "bottom";
   const { top, bottom } = anchor.getBoundingClientRect();
   const span = visibleSpan(container);
   const above = top - span.top - PICKER_GUTTER - PICKER_WINDOW_MARGIN;
   const below = span.bottom - bottom - PICKER_GUTTER - PICKER_WINDOW_MARGIN;
-  const listHeight = PICKER_FRAME_HEIGHT + longestList * PICKER_ROW_HEIGHT;
-  const needed = Math.min(PICKER_MAX_HEIGHT, Math.max(PICKER_MIN_HEIGHT, listHeight));
+  const needed = Math.min(PICKER_MAX_HEIGHT, Math.max(PICKER_MIN_HEIGHT, contentHeight));
   return below >= needed || below >= above ? "bottom" : "top";
 }
 
@@ -570,21 +573,30 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
     { key: RailKey; effort: AgentReasoningEffort } | { key: RailKey; variant: string }
   >();
 
-  const longestList = () =>
-    Math.max(
-      0,
-      ...visibleKeys().map(
-        (key) =>
-          pickerModels(entryModelOptions(key), props.customProviders).filter((model) => model.listing !== "older")
-            .length,
-      ),
+  const modelsHeight = (models: PickerModel[]): number => {
+    const isCurrent = (model: PickerModel) => model.provider === props.provider && model.id === props.value;
+    const main = models.filter((model) => model.listing !== "older" || isCurrent(model));
+    const folded = main.length > 0 && main.length < models.length;
+    const shown = folded ? main : models;
+    const headings = groupPickerModels(shown, "").filter((group) => group.name).length;
+    return (shown.length + (folded ? 1 : 0)) * PICKER_ROW_HEIGHT + headings * PICKER_GROUP_HEIGHT;
+  };
+  const contentHeight = (): number => {
+    const keys = visibleKeys();
+    const lists = keys.map((key) => modelsHeight(pickerModels(entryModelOptions(key), props.customProviders)));
+    const speedHeight = props.onFastModeChange && selectedModel()?.fastServiceTier ? PICKER_SPEED_HEIGHT : 0;
+    const icons = keys.length + (props.onManageProviders ? 1 : 0);
+    return Math.max(
+      PICKER_FRAME_HEIGHT + speedHeight + Math.max(0, ...lists),
+      PICKER_RAIL_FRAME_HEIGHT + icons * PICKER_RAIL_ICON_HEIGHT,
     );
+  };
 
   function setPickerOpen(next: boolean): void {
     if (props.disabled) return;
     if (next) {
       const container = props.portalClass === undefined ? root : undefined;
-      setSide(pickerSide(anchorRef(), container, untrack(longestList)));
+      setSide(pickerSide(anchorRef(), container, untrack(contentHeight)));
       setNow(Date.now());
       setOpenedKeys(untrack(() => railKeys().filter(entryUsable)));
       const key = activeKey();

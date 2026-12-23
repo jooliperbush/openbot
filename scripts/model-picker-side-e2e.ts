@@ -22,10 +22,11 @@ const WINDOWS = [
   { width: 1728, height: 1080 },
 ];
 const LISTS = [
-  { claude: 12, others: 2, older: 0 },
-  { claude: 7, others: 3, older: 0 },
-  { claude: 7, others: 5, older: 4 },
-  { claude: 2, others: 2, older: 0 },
+  { claude: 12, others: 2, older: 0, moreProviders: 0 },
+  { claude: 7, others: 3, older: 0, moreProviders: 0 },
+  { claude: 7, others: 5, older: 4, moreProviders: 0 },
+  { claude: 2, others: 2, older: 0, moreProviders: 0 },
+  { claude: 3, others: 3, older: 0, moreProviders: 4 },
 ];
 const PARALLEL_PAGES = 5;
 
@@ -41,6 +42,18 @@ function check(name: string, passed: boolean, detail?: unknown) {
   checks.push({ name, passed, ...(detail === undefined ? {} : { detail }) });
 }
 const report: { passed: boolean; checks: typeof checks; error?: string } = { passed: false, checks };
+
+async function hiddenIcons(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const rail = document.querySelector(".provider-model-popover[data-expanded] .provider-model-rail-tabs");
+    const clip = rail?.getBoundingClientRect();
+    if (!rail || !clip) return -1;
+    return [...rail.querySelectorAll("[role=tab]")].filter((tab) => {
+      const box = tab.getBoundingClientRect();
+      return box.top < clip.top - 1 || box.bottom > clip.bottom + 1;
+    }).length;
+  });
+}
 
 async function settled(page: Page): Promise<void> {
   await page.evaluate(async () => {
@@ -123,11 +136,18 @@ async function clickTwice(page: Page, name: string, target: string): Promise<voi
   );
 }
 
-const SET_MODELS = `(({ story, claude, others, older }) => {
+const SET_MODELS = `(({ story, claude, others, older, moreProviders }) => {
   const args = window.__STORYBOOK_PREVIEW__.storyStoreValue.args.get(story);
-  const providers = [...new Set(args.modelOptions.map((model) => model.provider))];
+  const added = ["opencode", "cursor", "cline", "kimi"].slice(0, moreProviders);
+  const connected = args.agentStatus.providers.find((provider) => provider.id === "claude");
+  const agentStatus = {
+    ...args.agentStatus,
+    providers: [...args.agentStatus.providers, ...added.map((id) => ({ ...connected, id }))],
+  };
+  const providers = [...new Set(args.modelOptions.map((model) => model.provider)), ...added];
   const modelOptions = providers.flatMap((provider) => {
-    const sample = args.modelOptions.find((model) => model.provider === provider);
+    const known = args.modelOptions.find((model) => model.provider === provider);
+    const sample = known ?? { ...args.modelOptions[0], provider, id: provider + "-model", name: provider };
     const make = (index, listing) => ({
       ...sample,
       id: index ? sample.id + "-" + index : sample.id,
@@ -144,8 +164,8 @@ const SET_MODELS = `(({ story, claude, others, older }) => {
     storyId: story,
     updatedArgs:
       typeof args.value === "string"
-        ? { modelOptions, provider: "claude", value: model }
-        : { modelOptions, value: { ...args.value, provider: "claude", model } },
+        ? { agentStatus, modelOptions, provider: "claude", value: model }
+        : { agentStatus, modelOptions, value: { ...args.value, provider: "claude", model } },
   });
 })`;
 
@@ -171,6 +191,8 @@ async function newAgentChecks(context: BrowserContext, counts: (typeof LISTS)[nu
       await openPicker(page);
       const opened = await pickerState(page);
       await page.screenshot({ path: join(OUT, `new-agent-${size.width}-${counts.claude}-${counts.others}.png`) });
+      const hidden = await hiddenIcons(page);
+      check(`${name}: each provider icon is visible`, hidden === 0, { opened, hidden });
       if (counts.older) {
         await page.locator(".provider-model-popover [aria-expanded]").first().click();
         await settled(page);
@@ -197,7 +219,7 @@ async function clippedPanelChecks(context: BrowserContext): Promise<void> {
   const page = await openStory(context, PICKER);
   try {
     await page.setViewportSize({ width: 1440, height: 1100 });
-    await setModels(page, PICKER, { claude: 12, others: 2, older: 0 });
+    await setModels(page, PICKER, { claude: 12, others: 2, older: 0, moreProviders: 0 });
     await page.addStyleTag({
       content: "#storybook-root { position: fixed; inset: auto 0 0; height: 480px; overflow: clip; display: block; }",
     });
