@@ -217,6 +217,63 @@ const AGENTS_CHANGED_QUERIES_MS = 250;
 const scheduledAgentsChanged = new WeakMap<QueryClient, Set<string>>();
 const scheduledRoutineChanges = new WeakMap<QueryClient, Map<string, { pending: boolean }>>();
 
+const WIDGET_ROUTINE_LOAD_GAP_MS = 60_000;
+
+interface WidgetRoutineLoads {
+  changed: boolean;
+  gap: ReturnType<typeof setTimeout> | undefined;
+  load(): void;
+}
+
+const widgetRoutineLoads = new WeakMap<QueryClient, Map<string, WidgetRoutineLoads>>();
+
+function widgetRoutinesChanged(client: QueryClient, scope: QueryScope, serverId: string): void {
+  const servers = widgetRoutineLoads.get(client) ?? new Map<string, WidgetRoutineLoads>();
+  widgetRoutineLoads.set(client, servers);
+  const id = JSON.stringify([...scope, serverId]);
+  const filters = { queryKey: queryKeys.widgetRoutines(scope, serverId) };
+  const waiting = servers.get(id);
+  if (waiting) {
+    waiting.changed = true;
+    void client.invalidateQueries({ ...filters, refetchType: "none" });
+    return;
+  }
+  const loads: WidgetRoutineLoads = {
+    changed: false,
+    gap: undefined,
+    load() {
+      clearTimeout(loads.gap);
+      loads.changed = client.isFetching(filters) > 0 && client.getQueryData(filters.queryKey) === undefined;
+      void client.invalidateQueries(filters);
+      loads.gap = setTimeout(() => {
+        if (loads.changed) loads.load();
+        else servers.delete(id);
+      }, WIDGET_ROUTINE_LOAD_GAP_MS);
+    },
+  };
+  servers.set(id, loads);
+  loads.load();
+}
+
+export function loadOldWidgetRoutines(client: QueryClient, scope: QueryScope): void {
+  for (const loads of widgetRoutineLoads.get(client)?.values() ?? []) if (loads.changed) loads.load();
+  void client.refetchQueries(
+    {
+      queryKey: queryKeys.widgetRoutines(scope, "").slice(0, -1),
+      type: "active",
+      predicate: (query) => query.state.isInvalidated,
+    },
+    { cancelRefetch: false },
+  );
+}
+
+function forgetWidgetRoutineLoads(client: QueryClient, scope: QueryScope, serverId: string): void {
+  const servers = widgetRoutineLoads.get(client);
+  const id = JSON.stringify([...scope, serverId]);
+  clearTimeout(servers?.get(id)?.gap);
+  servers?.delete(id);
+}
+
 export function resetRoutineQueries(
   client: QueryClient,
   scope: QueryScope,
@@ -225,6 +282,7 @@ export function resetRoutineQueries(
 ): void {
   forgetRoutineReads(serverId);
   scheduledRoutineChanges.get(client)?.delete(JSON.stringify([...scope, serverId]));
+  forgetWidgetRoutineLoads(client, scope, serverId);
   const clear = (filters: QueryFilters) => {
     if (action === "remove") client.removeQueries(filters);
     else void client.resetQueries(filters);
@@ -257,7 +315,7 @@ function scheduleRoutineRefresh(client: QueryClient, scope: QueryScope, serverId
     refresh.pending = false;
     const calendars = { queryKey: queryKeys.serverRoutines(scope, serverId) };
     const reading = client.isFetching(calendars) > 0;
-    void client.invalidateQueries({ queryKey: queryKeys.widgetRoutines(scope, serverId), refetchType: "none" });
+    widgetRoutinesChanged(client, scope, serverId);
     await Promise.all(
       [calendars, { queryKey: queryKeys.routineWebhooks(serverId) }].map((filters) =>
         client.invalidateQueries(filters, { cancelRefetch: false }),
