@@ -356,6 +356,8 @@ export const messages = {
     "{provider} wykonał kilka kroków, a potem zakończył turę bez odpowiedzi. Zanim wyślesz tę samą prośbę ponownie, zapytaj agenta, co zrobił.",
   "error.provider.stepsWithoutAnswer":
     "{provider} wykonał kilka kroków, ale nie odpowiedział. Zanim spróbujesz ponownie, zapytaj agenta, co zrobił.",
+  "error.provider.routineNoReport":
+    "{provider} wykonał kilka kroków, ale nie wysłał raportu. Zanim uruchomisz rutynę ponownie, otwórz to uruchomienie i sprawdź, co zrobił agent.",
   "error.provider.acpRefusedNoReason": "{provider} zatrzymał się bez odpowiedzi. Wyślij wiadomość ponownie.",
   "error.provider.channelNoAnswer":
     "{provider} zakończył turę bez odpowiedzi. Na kanale kliknij Dalej, aby uruchomić zadanie ponownie, albo Przekaż, aby dać je innemu członkowi.",

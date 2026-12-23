@@ -321,6 +321,8 @@ export const messages = {
   "error.provider.noAnswerAfterSteps":
     "{provider} ทำไปบางขั้นตอนแล้วจบรอบโดยไม่มีคำตอบ ถามเอเจนต์ว่าทำอะไรไปแล้วก่อนส่งคำขอเดิมอีกครั้ง",
   "error.provider.stepsWithoutAnswer": "{provider} ทำไปบางขั้นตอนแต่ไม่ได้ตอบ ถามเอเจนต์ว่าทำอะไรไปแล้วก่อนลองอีกครั้ง",
+  "error.provider.routineNoReport":
+    "{provider} ทำไปบางขั้นตอนแต่ไม่ได้ส่งรายงาน เปิดการรันเพื่อดูว่าเอเจนต์ทำอะไรไปบ้าง ก่อนรันงานประจำอีกครั้ง",
   "error.provider.acpRefusedNoReason": "{provider} หยุดโดยไม่มีคำตอบ ส่งข้อความอีกครั้ง",
   "error.provider.channelNoAnswer":
     "{provider} จบรอบโดยไม่มีคำตอบ ในช่อง ให้คลิก “ทำต่อ” เพื่อรันงานอีกครั้ง หรือ “มอบหมายใหม่” เพื่อส่งให้สมาชิกคนอื่น",

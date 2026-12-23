@@ -92,6 +92,20 @@ The `turn-completed` event sets `quiet: true`. The desktop app then suppresses b
 and the completion sound. The run marker and history remain visible. A longer answer that contains
 a marker is a report and stays visible. A Test run is never quiet.
 
+The run history shows "Nothing new" for a run that ended quiet, and for a run that its check script
+skipped. The host keeps this in the receipt `routine:quiet-run:<run ID>`, so it needs no migration, and
+lists it as `quiet` on the run. It is set only from the tool, the marker or the check script, never from
+missing text, and not while the run waits for a teammate or for other work. The Team API sends it in the
+admin run history to a client with `routine-quiet-runs-v1`. A run from before this change stays
+"Succeeded".
+
+A run that did steps and then ended with no text and no no-update signal did not report, so it is a
+failed run with a reason (`#noteRunWithoutReport`, #21359). Its delivery stays completed: the steps do
+not run again and memory changes stay. This applies to the providers in `NO_ANSWER_CHECKED_PROVIDERS`.
+The run does not fail when it shows a file, an image or a question, posts with `messaging_post` or
+`email_send`, sends a message to a teammate, or waits for other work. Steps of a workflow or of a
+routine handoff keep their own result.
+
 A teammate update ends quiet in the same way. It is a teammate's message with `expectsReply` false
 that does not reply to a message of the agent (`quietTeammateDelivery`), so nobody waits for the
 turn. A message with `expectsReply` false that replies to the agent's own answer is an update too,

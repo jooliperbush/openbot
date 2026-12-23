@@ -378,6 +378,8 @@ export const messages = {
     "{provider} a effectué quelques étapes, puis a terminé le tour sans réponse. Demandez à l'agent ce qu'il a fait avant d'envoyer à nouveau la même demande.",
   "error.provider.stepsWithoutAnswer":
     "{provider} a effectué quelques étapes, mais n'a pas répondu. Demandez à l'agent ce qu'il a fait avant de réessayer.",
+  "error.provider.routineNoReport":
+    "{provider} a effectué quelques étapes, mais n'a envoyé aucun rapport. Ouvrez l'exécution pour voir ce que l'agent a fait avant de relancer la routine.",
   "error.provider.acpRefusedNoReason": "{provider} s’est arrêté sans réponse. Renvoyez le message.",
   "error.provider.channelNoAnswer":
     "{provider} a terminé le tour sans réponse. Dans le canal, cliquez sur Continuer pour relancer la tâche, ou sur Réattribuer pour la confier à un autre membre.",

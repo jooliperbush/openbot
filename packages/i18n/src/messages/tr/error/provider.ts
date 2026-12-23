@@ -360,6 +360,8 @@ export const messages = {
     "{provider} bazı adımları uyguladı, sonra turu yanıt vermeden bitirdi. Aynı isteği yeniden göndermeden önce ajana ne yaptığını sorun.",
   "error.provider.stepsWithoutAnswer":
     "{provider} bazı adımları uyguladı ama yanıt vermedi. Yeniden denemeden önce ajana ne yaptığını sorun.",
+  "error.provider.routineNoReport":
+    "{provider} bazı adımları uyguladı ama rapor göndermedi. Rutini yeniden çalıştırmadan önce çalıştırmayı açıp ajanın ne yaptığına bakın.",
   "error.provider.acpRefusedNoReason": "{provider} yanıt vermeden durdu. Mesajı yeniden gönderin.",
   "error.provider.channelNoAnswer":
     "{provider} turu yanıt vermeden bitirdi. Kanalda görevi yeniden çalıştırmak için Devam et'e, başka bir üyeye vermek için Yeniden ata'ya tıklayın.",

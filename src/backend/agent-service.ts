@@ -2770,9 +2770,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         },
         quietRoutineDelivery: (deliveryId) => this.#routines.quietRunForDelivery(deliveryId),
         routineRunCancelled: (deliveryId) => this.#routines.runForDelivery(deliveryId)?.status === "cancelled",
-        routineRunEndedQuiet: (turnId) => {
+        routineRunEndedQuiet: (agentId, turnId, workOpen) => {
           this.#tools.endQuietRoutineRun(turnId);
+          if (!workOpen) this.#routines.rememberQuietRuns(agentId, turnId);
         },
+        startedRoutineRun: (deliveryId) => this.#routines.runForDelivery(deliveryId) !== null,
         closeRoutineSession: (externalThreadId, archive) => this.#threads.closeRoutineThread(externalThreadId, archive),
         followUpMessages: (agentId, messages) => this.followUps.completed(agentId, messages),
         reminderFailed: (ref) => this.followUps.reminderFailed(ref),

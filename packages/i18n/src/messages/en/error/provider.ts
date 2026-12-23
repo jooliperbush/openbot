@@ -351,6 +351,8 @@ export const messages = defineMessages("error.provider", {
     "{provider} did some steps, then ended the turn with no answer. Ask the agent what it did before you send the same request again.",
   "error.provider.stepsWithoutAnswer":
     "{provider} did some steps but did not answer. Ask the agent what it did before you try again.",
+  "error.provider.routineNoReport":
+    "{provider} did some steps but sent no report. Open the run to see what the agent did before you run the routine again.",
   "error.provider.acpRefusedNoReason": "{provider} stopped without an answer. Send the message again.",
   "error.provider.channelNoAnswer":
     "{provider} ended the turn with no answer. In the channel, click Continue to run the task again, or Reassign to give it to another member.",

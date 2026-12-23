@@ -177,6 +177,11 @@ const answer = (message) => {
         write({ method: "item/started", params: { threadId: params.threadId, turnId, item: call } });
         write({ method: "item/completed", params: { threadId: params.threadId, turnId, item: { ...call, status: "completed", success: true, contentItems: [] } } });
       }
+      if (task.includes("POST-ITEM")) {
+        const call = { type: "dynamicToolCall", id: "post-" + turnId, namespace: "openbot", tool: "messaging_post", arguments: {}, status: "inProgress" };
+        write({ method: "item/started", params: { threadId: params.threadId, turnId, item: call } });
+        write({ method: "item/completed", params: { threadId: params.threadId, turnId, item: { ...call, status: "completed", success: true, contentItems: [] } } });
+      }
       const answerOverride = answered ? null : /<<ANSWER([\\s\\S]*?)ANSWER>>/.exec(task);
       const reply = answerOverride ? answerOverride[1] : next ? "Relay report <<CALLS" + next[1] + "CALLS>>" : filler ? filler : textOnly ? "The result went to the teammate." : turnCalls.length ? ${JSON.stringify(FAILED_ANSWER)} : "All good.";
       return callNext({ threadId: params.threadId, turnId, calls: turnCalls, reply, holdReply: start < 0 && task.includes("SHOWN-ASK"), providerFail: task.includes("PROVIDER-FAIL"), silentFail: task.includes("SILENT-FAIL"), emptyAnswer: task.includes("EMPTY-ANSWER"), quietHang: task.includes("QUIET-HANG"), quietEmptyRetry: task.includes("QUIET-EMPTY-RETRY"), quietLoop: task.includes("QUIET-LOOP"), noFinal: task.includes("NO-FINAL"), loops: 0 });
@@ -430,6 +435,23 @@ try {
     `Check quietly. NO-UPDATE-ITEM NO-FINAL ${calls(noUpdate)}`,
   );
   const empty = createRoutine(checker.id, "Empty check", "Check the logs. EMPTY-ANSWER");
+  const askResponder: FakeCall = {
+    tool: "send_message",
+    arguments: { recipientAgentIds: [responder.id], text: "Check the mirror.", expectsReply: true },
+  };
+  const noReport = createRoutine(checker.id, "No report", "Check the feed. RUN-STEP NO-FINAL");
+  const noReportInChat = createRoutine(checker.id, "No report in chat", "Check the feed. RUN-STEP NO-FINAL", "chat");
+  const posted = createRoutine(checker.id, "Posted report", "Post the feed. RUN-STEP POST-ITEM NO-FINAL");
+  const asked = createRoutine(
+    checker.id,
+    "Asked a teammate",
+    `Ask about the feed. RUN-STEP NO-FINAL ${calls(askResponder)}`,
+  );
+  const askedQuiet = createRoutine(
+    checker.id,
+    "Asked, then quiet",
+    `Ask about the feed. RUN-STEP NO-FINAL ${calls(askResponder, noUpdate)}`,
+  );
   const failedThenQuiet = createRoutine(
     checker.id,
     "Failed then quiet",
@@ -998,6 +1020,44 @@ try {
     emptyRun.run.status === "failed" && emptyRun.run.error === NO_ANSWER_ERROR,
     emptyRun.run,
   );
+  pass(
+    "History marks a quiet run as quiet, also when it ends with no answer or repeats the tool",
+    [quietOkRun, quietEmptyRun, quietHangRun, quietEmptyRetryRun, quietLoopRun].every(
+      ({ run }) => run.quiet === true,
+    ) && emptyRun.run.quiet === undefined,
+    quietOkRun.run,
+  );
+  const automationRun = async (name: string, routineId: string) =>
+    settledRun(
+      name,
+      await runCauseEffect(agents.runRoutineFromAutomation({ agentId: checker.id, routineId, payload: "" })),
+    );
+  const noReportReason = sourceText("error.provider.routineNoReport", { provider: "ChatGPT" });
+  for (const [name, routine] of [
+    ["No report", noReport],
+    ["No report in chat", noReportInChat],
+  ] as const) {
+    const { run, delivery } = await automationRun(name, routine.id);
+    const cards = (await runCauseEffect(agents.readConversation(checker.id))).messages.flatMap(
+      (message) => routineRunConversationEvent(message) ?? [],
+    );
+    pass(
+      `${name}: a run that ends after its steps with no text fails with a reason, shows a failed card and does not run again`,
+      run.status === "failed" &&
+        run.error === noReportReason &&
+        run.quiet === undefined &&
+        delivery.status === "completed" &&
+        cards.some((card) => card.runId === run.id && card.status === "failed") &&
+        fakeEntries().filter((entry) => entry.method === "turn/start" && entry.turnId === delivery.turnId).length === 1,
+      { run, delivery, cards },
+    );
+  }
+  const postedRun = await automationRun("Posted report", posted.id);
+  pass(
+    "A run that posted its result to a chat app and ends with no text succeeds and is not quiet",
+    postedRun.run.status === "succeeded" && !postedRun.run.error && postedRun.run.quiet === undefined,
+    postedRun.run,
+  );
   const quietFailedRun = await settledRun(
     "Quiet failed",
     await runCauseEffect(
@@ -1541,6 +1601,16 @@ try {
   pass("A result destination gets a reported failure", pending.includes(healthRun.run.id));
   pass("A result destination still gets a succeeded run", pending.includes(plainRun.run.id));
   pass("A result destination gets nothing for a provider failure", !pending.includes(brokenRun.run.id));
+
+  const askedRun = await automationRun("Asked a teammate", asked.id);
+  const askedQuietRun = await automationRun("Asked, then quiet", askedQuiet.id);
+  pass(
+    "A run that ends with no text while it waits for a teammate does not fail and is not quiet",
+    toolResults(askedRun.delivery.turnId, "send_message")[0]?.result?.success === true &&
+      toolResults(askedQuietRun.delivery.turnId, "send_message")[0]?.result?.success === true &&
+      [askedRun, askedQuietRun].every(({ run }) => run.status === "succeeded" && !run.error && run.quiet === undefined),
+    { asked: askedRun.run, askedQuiet: askedQuietRun.run },
+  );
   report.passed = true;
 } catch (error) {
   report.error = error instanceof Error ? (error.stack ?? error.message) : String(error);

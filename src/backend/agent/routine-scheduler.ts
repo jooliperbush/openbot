@@ -399,6 +399,17 @@ export class RoutineScheduler implements RoutineDueSource {
     return run && run.agentId !== delivery.recipientAgentId ? run : null;
   }
 
+  rememberQuietRuns(agentId: string, turnId: string): void {
+    try {
+      for (const { delivery } of this.#mailbox.findDeliveriesByTurn(agentId, turnId)) {
+        const run = this.#routines.runForDelivery(delivery.id);
+        if (run) this.#routines.rememberQuietRun(run);
+      }
+    } catch (error) {
+      logger.warn("OpenBot could not keep that a routine run had nothing new.", { agentId, turnId, error });
+    }
+  }
+
   quietRunForDelivery(deliveryId: string): boolean {
     const run = this.runForDelivery(deliveryId) ?? this.linkedRunForDelivery(deliveryId);
     if (run !== null) return quietRoutineRun(run);
@@ -1567,7 +1578,9 @@ export class RoutineScheduler implements RoutineDueSource {
           );
         if (!this.#agentStaysAfterCheckScript(run.agentId))
           return this.#routines.updateRunStatus(run.id, "cancelled", null);
-        return skips ? this.#routines.updateRunStatus(run.id, "succeeded", null) : null;
+        if (!skips) return null;
+        this.#routines.rememberQuietRun(run);
+        return this.#routines.updateRunStatus(run.id, "succeeded", null);
       });
       if (settled) {
         this.stateChanged(run.agentId);

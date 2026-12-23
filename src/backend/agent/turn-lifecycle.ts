@@ -468,7 +468,8 @@ export interface TurnHooks {
   briefedTaskWorks(agentId: string, taskId: string | null, turnIds: ReadonlySet<string> | null): boolean;
   waitOpenInChat(agentId: string, taskId: string | null): boolean;
   waitServesRequests(agentId: string, deliveryIds: readonly string[]): boolean;
-  routineRunEndedQuiet?(turnId: string): void;
+  routineRunEndedQuiet?(agentId: string, turnId: string, workOpen: boolean): void;
+  startedRoutineRun(deliveryId: string): boolean;
   emitToolUsage(usage: ToolUsageSignal): void;
   turnModel(agentId: string, turnId: string): string | null;
   followProviderModel(agentId: string, from: string, to: string): void;
@@ -638,6 +639,7 @@ interface RunningTurn {
   continues: readonly string[];
   taskReports: Map<string, string[]>;
   toolViewNoted: boolean;
+  postedResult?: boolean;
 }
 
 export class TurnLifecycle {
@@ -2120,6 +2122,10 @@ export class TurnLifecycle {
     messages: ConversationMessage[],
     workedBesidesReaction: boolean,
   ): void {
+    if (routineRunTurn(deliveries)) {
+      this.#noteRunWithoutReport(agentId, threadId, turnId, source, deliveries, messages);
+      return;
+    }
     const inTask = this.#conversation.isTaskThread(this.#conversation.publicThreadId(agentId, threadId));
     const ownRequest = deliveries.every(
       ({ delivery, channelId }) =>
@@ -2153,6 +2159,35 @@ export class TurnLifecycle {
       model: this.#hooks.turnModel(agentId, turnId),
       afterTeammateReply,
     });
+  }
+
+  #noteRunWithoutReport(
+    agentId: string,
+    threadId: string,
+    turnId: string,
+    source: AgentClient,
+    deliveries: readonly DeliveryContext[],
+    messages: readonly ConversationMessage[],
+  ): void {
+    if (
+      this.#noUpdateTurns.has(turnId) ||
+      this.#reportedFailures.has(turnId) ||
+      !deliveries.every(
+        ({ delivery, channelId }) => channelId === undefined && this.#hooks.startedRoutineRun(delivery.id),
+      ) ||
+      messages.some((message) => message.turnId === turnId && showsOutput(message)) ||
+      this.#runningTurns.get(turnId)?.postedResult === true ||
+      this.#mailbox.sentFromTurn(agentId, turnId).length > 0 ||
+      this.#requestWorkOpen(agentId, threadId)
+    )
+      return;
+    logger.info("A routine run ended with no report after its steps.", { agentId, turnId, provider: source.provider });
+    this.#reportedFailures.set(
+      turnId,
+      sourceText("error.provider.routineNoReport", {
+        provider: agentProviderDescriptor(source.provider).displayName,
+      }),
+    );
   }
 
   #requestWorkOpen(agentId: string, threadId: string): boolean {
@@ -4520,7 +4555,8 @@ export class TurnLifecycle {
               : !channelTurn && !includesRoutine && dropNoUpdateAnswers(snapshot, turnId)));
       if (quiet && quietTurn) {
         keepNewest(this.#quietTurns, turnId);
-        if (includesRoutine) this.#hooks.routineRunEndedQuiet?.(turnId);
+        if (includesRoutine)
+          this.#hooks.routineRunEndedQuiet?.(agentId, turnId, this.#requestWorkOpen(agentId, threadId));
       }
       if (settles && running?.unprompted && deliveries.length === 0 && running.continues.length > 0)
         keepNewest(this.#followUpTurns, turnId);
@@ -5985,6 +6021,9 @@ export class TurnLifecycle {
         this.#noUpdateSteps.set(turnId, (this.#noUpdateSteps.get(turnId) ?? new Set()).add(item.id));
       if (this.#hooks.checkFinish !== undefined && isSearchTool(item)) keepBounded(this.#searchTurns, turnId, true);
       const failed = completed && toolFailed(item);
+      const running = this.#runningTurns.get(turnId);
+      if (running && completed && !failed && RESULT_POSTING_TOOLS.has(openBotTool(item) ?? ""))
+        running.postedResult = true;
       this.#traces.observe(turnId, item.id, "tool", {
         completed,
         failed,
@@ -6278,6 +6317,8 @@ const NO_ANSWER_CHECKED_PROVIDERS: ReadonlySet<AgentProviderId> = new Set([
   "opencode",
   ...KEY_ONLY_PROVIDERS,
 ]);
+
+const RESULT_POSTING_TOOLS: ReadonlySet<string> = new Set(["messaging_post", "email_send"]);
 
 const NARRATION_KEEPING_TOOLS = new Set([
   "messaging_history",
