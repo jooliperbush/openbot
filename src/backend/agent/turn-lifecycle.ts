@@ -468,7 +468,7 @@ export interface TurnHooks {
   briefedTaskWorks(agentId: string, taskId: string | null, turnIds: ReadonlySet<string> | null): boolean;
   waitOpenInChat(agentId: string, taskId: string | null): boolean;
   waitServesRequests(agentId: string, deliveryIds: readonly string[]): boolean;
-  routineRunEndedQuiet?(agentId: string, turnId: string, workOpen: boolean): void;
+  routineRunEndedQuiet?(agentId: string, turnId: string, nothingNew: boolean): void;
   startedRoutineRun(deliveryId: string): boolean;
   emitToolUsage(usage: ToolUsageSignal): void;
   turnModel(agentId: string, turnId: string): string | null;
@@ -639,7 +639,6 @@ interface RunningTurn {
   continues: readonly string[];
   taskReports: Map<string, string[]>;
   toolViewNoted: boolean;
-  postedResult?: boolean;
 }
 
 export class TurnLifecycle {
@@ -706,6 +705,7 @@ export class TurnLifecycle {
   readonly #loopRestartChats = new Map<string, Map<string, number>>();
   readonly #loopRestartTurns = new Set<string>();
   readonly #noUpdateTurns = new Set<string>();
+  readonly #resultPostedTurns = new Set<string>();
   readonly #reportChecks = new Map<string, { taskId: string | null; stopped: boolean }>();
   readonly #turnPlanMarks = new Map<string, TurnPlanMark>();
   readonly #heldQuietAnswers = new Map<string, Map<string, HeldQuietAnswer>>();
@@ -1064,6 +1064,7 @@ export class TurnLifecycle {
     this.#emptyAnswerRetries.clear();
     this.#runningTurns.clear();
     this.#noUpdateTurns.clear();
+    this.#resultPostedTurns.clear();
     this.#reportChecks.clear();
     this.#turnPlanMarks.clear();
     this.#heldQuietAnswers.clear();
@@ -2169,16 +2170,15 @@ export class TurnLifecycle {
     deliveries: readonly DeliveryContext[],
     messages: readonly ConversationMessage[],
   ): void {
+    const turnIds = turnIdsOfRequest(turnId, deliveries);
     if (
       this.#noUpdateTurns.has(turnId) ||
       this.#reportedFailures.has(turnId) ||
       !deliveries.every(
         ({ delivery, channelId }) => channelId === undefined && this.#hooks.startedRoutineRun(delivery.id),
       ) ||
-      messages.some((message) => message.turnId === turnId && showsOutput(message)) ||
-      this.#runningTurns.get(turnId)?.postedResult === true ||
-      this.#mailbox.sentFromTurn(agentId, turnId).length > 0 ||
-      this.#runWorkOpen(agentId, threadId, turnId)
+      messages.some((message) => message.turnId !== undefined && turnIds.has(message.turnId) && showsOutput(message)) ||
+      this.#runDeliveredOrWaits(agentId, threadId, turnIds)
     )
       return;
     logger.info("A routine run ended with no report after its steps.", { agentId, turnId, provider: source.provider });
@@ -2190,11 +2190,12 @@ export class TurnLifecycle {
     );
   }
 
-  #runWorkOpen(agentId: string, threadId: string, turnId: string): boolean {
+  #runDeliveredOrWaits(agentId: string, threadId: string, turnIds: ReadonlySet<string>): boolean {
     const taskId = this.#taskForThread(agentId, threadId);
-    const turnIds = new Set([turnId]);
     return (
-      this.#mailbox.hasRequestFromTurn(agentId, turnId) ||
+      [...turnIds].some(
+        (id) => this.#resultPostedTurns.has(id) || this.#mailbox.sentFromTurn(agentId, id).length > 0,
+      ) ||
       this.#teammateWorksInBackground(agentId, taskId) ||
       this.#hooks.awaitsChannelResult(agentId, taskId, turnIds) ||
       this.#hooks.briefedTaskWorks(agentId, taskId, turnIds) ||
@@ -4568,7 +4569,11 @@ export class TurnLifecycle {
       if (quiet && quietTurn) {
         keepNewest(this.#quietTurns, turnId);
         if (includesRoutine)
-          this.#hooks.routineRunEndedQuiet?.(agentId, turnId, this.#runWorkOpen(agentId, threadId, turnId));
+          this.#hooks.routineRunEndedQuiet?.(
+            agentId,
+            turnId,
+            !this.#runDeliveredOrWaits(agentId, threadId, turnIdsOfRequest(turnId, deliveries)),
+          );
       }
       if (settles && running?.unprompted && deliveries.length === 0 && running.continues.length > 0)
         keepNewest(this.#followUpTurns, turnId);
@@ -4591,13 +4596,7 @@ export class TurnLifecycle {
         else if (running?.unprompted && running.continues.length)
           routineDelivery = this.#mailbox.routineDeliveryOfTurns(agentId, running.continues, laneTaskId)?.delivery.id;
       }
-      const requestTurns = new Set([
-        turnId,
-        ...deliveries.flatMap(({ resumeAfterUsageLimit, planContinuation }) => [
-          ...(resumeAfterUsageLimit?.previousTurnIds ?? []),
-          ...(planContinuation?.turnIds ?? []),
-        ]),
-      ]);
+      const requestTurns = turnIdsOfRequest(turnId, deliveries);
       const planMode: FinishCheckMode =
         outcome === "completed" &&
         reportedFailure === undefined &&
@@ -6033,8 +6032,7 @@ export class TurnLifecycle {
         this.#noUpdateSteps.set(turnId, (this.#noUpdateSteps.get(turnId) ?? new Set()).add(item.id));
       if (this.#hooks.checkFinish !== undefined && isSearchTool(item)) keepBounded(this.#searchTurns, turnId, true);
       const failed = completed && toolFailed(item);
-      const running = this.#runningTurns.get(turnId);
-      if (running && completed && !failed && postsResult(item)) running.postedResult = true;
+      if (completed && !failed && postsResult(item)) keepNewest(this.#resultPostedTurns, turnId);
       this.#traces.observe(turnId, item.id, "tool", {
         completed,
         failed,
@@ -6140,6 +6138,16 @@ function answeredRequestTurn(
     deliveries.every(({ delivery }) => teammateRequest(delivery)) &&
     writesNoAnswer(snapshot, turnId)
   );
+}
+
+function turnIdsOfRequest(turnId: string, deliveries: readonly DeliveryContext[]): ReadonlySet<string> {
+  return new Set([
+    turnId,
+    ...deliveries.flatMap(({ resumeAfterUsageLimit, planContinuation }) => [
+      ...(resumeAfterUsageLimit?.previousTurnIds ?? []),
+      ...(planContinuation?.turnIds ?? []),
+    ]),
+  ]);
 }
 
 function routineRunTurn(deliveries: readonly DeliveryContext[]): boolean {

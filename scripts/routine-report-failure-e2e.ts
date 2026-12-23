@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import {
   AGENT_PROVIDERS,
   type AgentEvent,
+  DEFAULT_PROVIDER_ACCOUNT_ID,
   latestTurnAnswer,
   ROUTINE_QUIET_ANSWER_ITEM_TYPE,
   type RoutineRun,
@@ -93,6 +94,9 @@ const config = { config: { mcp_servers: {} }, layers: [{ name: { type: "user", f
 let buffer = "";
 let threads = 0;
 let turns = 0;
+let limitHit = false;
+let spent = false;
+const limitResetsAt = Math.floor(Date.now() / 1000) + 3600;
 const waiting = new Map();
 const looping = new Map();
 process.stdout.on("error", (error) => {
@@ -104,6 +108,11 @@ const write = (message) => process.stdout.write(JSON.stringify(message) + "\\n")
 const finish = (turn) => {
   const { threadId, turnId } = turn;
   if (turn.holdReply && existsSync(${JSON.stringify(holdReply)})) return setTimeout(() => finish(turn), 10);
+  if (turn.limit) {
+    const error = { message: "You've hit your usage limit. Try again later.", codexErrorInfo: "usageLimitExceeded" };
+    write({ method: "error", params: { threadId, turnId, error, willRetry: false } });
+    return write({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "failed", error } } });
+  }
   if (turn.providerFail) {
     write({ method: "error", params: { threadId, turnId, error: { message: ${JSON.stringify(PROVIDER_ERROR)} }, willRetry: false } });
     return write({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "failed" } } });
@@ -142,7 +151,11 @@ const answer = (message) => {
   switch (message.method) {
     case "initialize": return write({ id: message.id, result: {} });
     case "account/read": return write({ id: message.id, result: { account: { type: "chatgpt", email: "codex@example.com" } } });
-    case "account/rateLimits/read": return write({ id: message.id, result: { rateLimits: { limitId: "codex", primary: null, secondary: null }, rateLimitsByLimitId: null } });
+    case "account/rateLimits/read": return write({ id: message.id, result: { rateLimits: { limitId: "codex", primary: limitHit ? { usedPercent: spent ? 100 : 10, windowDurationMins: 300, resetsAt: limitResetsAt } : null, secondary: null }, rateLimitsByLimitId: null, rateLimitResetCredits: limitHit ? { availableCount: 1, credits: null } : null } });
+    case "account/rateLimitResetCredit/consume": {
+      spent = false;
+      return write({ id: message.id, result: { outcome: "reset" } });
+    }
     case "model/list": return write({ id: message.id, result: { data: [{ model: "gpt-6-luna", displayName: "GPT-6 Luna" }] } });
     case "plugin/list": return write({ id: message.id, result: { marketplaces: [] } });
     case "config/read": return write({ id: message.id, result: config });
@@ -184,7 +197,9 @@ const answer = (message) => {
         write({ method: "item/started", params: { threadId: params.threadId, turnId, item: call } });
         write({ method: "item/completed", params: { threadId: params.threadId, turnId, item: { ...call, status: "completed", success: true, contentItems: [] } } });
       }
-      if (task.includes("POST-ITEM")) {
+      const limit = task.includes("LIMIT-ONCE") && !limitHit;
+      if (limit) limitHit = spent = true;
+      if (task.includes("POST-ITEM") && (limit || !task.includes("LIMIT-ONCE"))) {
         const call = { type: "dynamicToolCall", id: "post-" + turnId, namespace: "openbot", tool: "messaging_post", arguments: {}, status: "inProgress" };
         write({ method: "item/started", params: { threadId: params.threadId, turnId, item: call } });
         write({ method: "item/completed", params: { threadId: params.threadId, turnId, item: { ...call, status: "completed", success: true, contentItems: [] } } });
@@ -196,7 +211,7 @@ const answer = (message) => {
       }
       const answerOverride = answered ? null : /<<ANSWER([\\s\\S]*?)ANSWER>>/.exec(task);
       const reply = answerOverride ? answerOverride[1] : next ? "Relay report <<CALLS" + next[1] + "CALLS>>" : filler ? filler : textOnly ? "The result went to the teammate." : turnCalls.length ? ${JSON.stringify(FAILED_ANSWER)} : "All good.";
-      return callNext({ threadId: params.threadId, turnId, calls: turnCalls, reply, holdReply: start < 0 && task.includes("SHOWN-ASK"), providerFail: task.includes("PROVIDER-FAIL"), silentFail: task.includes("SILENT-FAIL"), emptyAnswer: task.includes("EMPTY-ANSWER"), quietHang: task.includes("QUIET-HANG"), quietEmptyRetry: task.includes("QUIET-EMPTY-RETRY"), quietLoop: task.includes("QUIET-LOOP"), noFinal: task.includes("NO-FINAL"), loops: 0 });
+      return callNext({ threadId: params.threadId, turnId, calls: turnCalls, reply, holdReply: start < 0 && task.includes("SHOWN-ASK"), limit, providerFail: task.includes("PROVIDER-FAIL"), silentFail: task.includes("SILENT-FAIL"), emptyAnswer: task.includes("EMPTY-ANSWER"), quietHang: task.includes("QUIET-HANG"), quietEmptyRetry: task.includes("QUIET-EMPTY-RETRY"), quietLoop: task.includes("QUIET-LOOP"), noFinal: task.includes("NO-FINAL"), loops: 0 });
     }
     case "turn/interrupt": {
       log({ method: "turn/interrupt", threadId: params.threadId, turnId: params.turnId });
@@ -455,6 +470,16 @@ try {
   const noReportInChat = createRoutine(checker.id, "No report in chat", "Check the feed. RUN-STEP NO-FINAL", "chat");
   const posted = createRoutine(checker.id, "Posted report", "Post the feed. RUN-STEP POST-ITEM NO-FINAL");
   const postedCode = createRoutine(checker.id, "Posted report in code", "Post the feed. RUN-STEP POST-CODE NO-FINAL");
+  const postedQuiet = createRoutine(
+    checker.id,
+    "Posted, then quiet",
+    `Post the feed. RUN-STEP POST-ITEM NO-FINAL ${calls(noUpdate)}`,
+  );
+  const postedAtLimit = createRoutine(
+    checker.id,
+    "Posted, then hit the limit",
+    "Post the feed. RUN-STEP POST-ITEM LIMIT-ONCE NO-FINAL",
+  );
   const asked = createRoutine(
     checker.id,
     "Asked a teammate",
@@ -1088,6 +1113,14 @@ try {
     postedInCode.run.status === "succeeded" && !postedInCode.run.error,
     postedInCode.run,
   );
+  const postedQuietRun = await automationRun("Posted, then quiet", postedQuiet.id);
+  pass(
+    "A run that posted its result and then ends with routine_no_update is not marked as nothing new",
+    toolResults(postedQuietRun.delivery.turnId, "routine_no_update")[0]?.result?.success === true &&
+      postedQuietRun.run.status === "succeeded" &&
+      postedQuietRun.run.quiet === undefined,
+    postedQuietRun.run,
+  );
   const postedRun = await automationRun("Posted report", posted.id);
   pass(
     "A run that posted its result to a chat app and ends with no text succeeds and is not quiet",
@@ -1646,6 +1679,26 @@ try {
       toolResults(askedQuietRun.delivery.turnId, "send_message")[0]?.result?.success === true &&
       [askedRun, askedQuietRun].every(({ run }) => run.status === "succeeded" && !run.error && run.quiet === undefined),
     { asked: askedRun.run, askedQuiet: askedQuietRun.run },
+  );
+  const limitedRun = await runCauseEffect(
+    agents.runRoutineFromAutomation({ agentId: checker.id, routineId: postedAtLimit.id, payload: "" }),
+  );
+  await waitFor("the usage limit", () =>
+    agents.getRuntimeSnapshot().usageLimits?.some((limit) => limit.agentId === checker.id),
+  );
+  const limitedTurnId = mailbox.getDelivery(limitedRun.deliveryId ?? "")?.delivery.turnId;
+  await runCauseEffect(agents.resetProviderUsage("codex", DEFAULT_PROVIDER_ACCOUNT_ID));
+  const continuedRun = await settledRun("Posted, then hit the limit", limitedRun, 40_000);
+  const continuedText = fakeEntries().find(
+    (entry) => entry.method === "turn/start" && entry.turnId === continuedRun.delivery.turnId,
+  )?.text;
+  pass(
+    "A run that posted its result before a usage limit does not fail when its continued turn ends with no text",
+    continuedRun.delivery.turnId !== limitedTurnId &&
+      continuedText?.includes("LIMIT-ONCE") === true &&
+      continuedRun.run.status === "succeeded" &&
+      !continuedRun.run.error,
+    { run: continuedRun.run, limitedTurnId, turnId: continuedRun.delivery.turnId, continuedText },
   );
   const awaitedRun = await automationRun("Waits for an event", awaitedQuiet.id);
   pass(

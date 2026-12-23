@@ -95,17 +95,17 @@ a marker is a report and stays visible. A Test run is never quiet.
 The run history shows "Nothing new" for a run that ended quiet, and for a run that its check script
 skipped. The host keeps this in the receipt `routine:quiet-run:<run ID>`, so it needs no migration, and
 lists it as `quiet` on the run. It is set only from the tool, the marker or the check script, never from
-missing text, and not while the run waits for a teammate, for an event that it asked for, or for other
-work that it started. The Team API sends it in the
-admin run history to a client with `routine-quiet-runs-v1`. A run from before this change, and a run
-that came with a server transfer, stays "Succeeded".
+missing text. It is not set when the run delivered a result with a tool, sent a message to a teammate, or
+still waits for an event or for work that it started. The Team API sends it in the admin run history to
+a client with `routine-quiet-runs-v1`. A run from before this change, and a run that came with a server
+transfer, stays "Succeeded".
 
 A run that did steps and then ended with no text and no no-update signal did not report, so it is a
 failed run with a reason (`#noteRunWithoutReport`, #21359). Its delivery stays completed: the steps do
 not run again and memory changes stay. This applies to the providers in `NO_ANSWER_CHECKED_PROVIDERS`.
 The run does not fail when it shows a file, an image or a question, sends its result with one of
 `RESULT_POSTING_TOOLS`, sends a message to a teammate, or waits for work that it started
-(`#runWorkOpen`). Steps of a workflow or of a routine handoff keep their own result. A result that the
+(`#runDeliveredOrWaits`). Steps of a workflow or of a routine handoff keep their own result. A result that the
 agent sent with a tool of another MCP server is not known, so such a run fails when it also ends with no
 text and no signal; the run prompt tells the agent this.
 
