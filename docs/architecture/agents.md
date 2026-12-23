@@ -95,7 +95,8 @@ a marker is a report and stays visible. A Test run is never quiet.
 The run history shows "Nothing new" for a run that ended quiet, and for a run that its check script
 skipped. The host keeps this in the receipt `routine:quiet-run:<run ID>`, so it needs no migration, and
 lists it as `quiet` on the run. It is set only from the tool, the marker or the check script, never from
-missing text, and not while the run waits for a teammate or for other work. The Team API sends it in the
+missing text, and not while the run waits for a teammate, for an event that it asked for, or for other
+work that it started. The Team API sends it in the
 admin run history to a client with `routine-quiet-runs-v1`. A run from before this change, and a run
 that came with a server transfer, stays "Succeeded".
 

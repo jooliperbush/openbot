@@ -2178,7 +2178,7 @@ export class TurnLifecycle {
       messages.some((message) => message.turnId === turnId && showsOutput(message)) ||
       this.#runningTurns.get(turnId)?.postedResult === true ||
       this.#mailbox.sentFromTurn(agentId, turnId).length > 0 ||
-      this.#runWorkOpen(agentId, threadId, turnId, deliveries)
+      this.#runWorkOpen(agentId, threadId, turnId)
     )
       return;
     logger.info("A routine run ended with no report after its steps.", { agentId, turnId, provider: source.provider });
@@ -2190,7 +2190,7 @@ export class TurnLifecycle {
     );
   }
 
-  #runWorkOpen(agentId: string, threadId: string, turnId: string, deliveries: readonly DeliveryContext[]): boolean {
+  #runWorkOpen(agentId: string, threadId: string, turnId: string): boolean {
     const taskId = this.#taskForThread(agentId, threadId);
     const turnIds = new Set([turnId]);
     return (
@@ -2198,10 +2198,6 @@ export class TurnLifecycle {
       this.#teammateWorksInBackground(agentId, taskId) ||
       this.#hooks.awaitsChannelResult(agentId, taskId, turnIds) ||
       this.#hooks.briefedTaskWorks(agentId, taskId, turnIds) ||
-      this.#hooks.hasOpenWait(
-        agentId,
-        deliveries.map(({ delivery }) => delivery.id),
-      ) ||
       this.#waitingThreads.get(threadId)?.agentId === agentId
     );
   }
@@ -4572,7 +4568,7 @@ export class TurnLifecycle {
       if (quiet && quietTurn) {
         keepNewest(this.#quietTurns, turnId);
         if (includesRoutine)
-          this.#hooks.routineRunEndedQuiet?.(agentId, turnId, this.#runWorkOpen(agentId, threadId, turnId, deliveries));
+          this.#hooks.routineRunEndedQuiet?.(agentId, turnId, this.#runWorkOpen(agentId, threadId, turnId));
       }
       if (settles && running?.unprompted && deliveries.length === 0 && running.continues.length > 0)
         keepNewest(this.#followUpTurns, turnId);

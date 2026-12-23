@@ -401,9 +401,10 @@ export class RoutineScheduler implements RoutineDueSource {
 
   rememberQuietRuns(agentId: string, turnId: string): void {
     try {
+      const { waits } = this.#waits.list(agentId);
       for (const { delivery } of this.#mailbox.findDeliveriesByTurn(agentId, turnId)) {
         const run = this.#routines.runForDelivery(delivery.id);
-        if (run) this.#routines.rememberQuietRun(run);
+        if (run && !waits.some((wait) => wait.requestMessageId === delivery.id)) this.#routines.rememberQuietRun(run);
       }
     } catch (error) {
       logger.warn("OpenBot could not keep that a routine run had nothing new.", { agentId, turnId, error });

@@ -51,7 +51,13 @@ const NOTICE_TEXT = "Before the check: I run one harmless command and report the
 const LINK_REASON = "The mirror is down.";
 
 interface FakeCall {
-  tool: "routine_report_failure" | "routine_no_update" | "list_routines" | "send_message" | "update_routine";
+  tool:
+    | "routine_report_failure"
+    | "routine_no_update"
+    | "list_routines"
+    | "send_message"
+    | "update_routine"
+    | "await_event";
   arguments: {
     reason?: string;
     routineId?: string;
@@ -61,6 +67,7 @@ interface FakeCall {
     text?: string;
     expectsReply?: boolean;
     replyToMessageId?: string;
+    note?: string;
   };
 }
 
@@ -452,6 +459,12 @@ try {
     checker.id,
     "Asked a teammate",
     `Ask about the feed. RUN-STEP NO-FINAL ${calls(askResponder)}`,
+  );
+  const awaitedQuiet = createRoutine(
+    checker.id,
+    "Waits for an event",
+    `Check the feed. RUN-STEP NO-FINAL ${calls({ tool: "await_event", arguments: { note: "The feed is ready." } }, noUpdate)}`,
+    "chat",
   );
   const askedQuiet = createRoutine(
     checker.id,
@@ -1633,6 +1646,14 @@ try {
       toolResults(askedQuietRun.delivery.turnId, "send_message")[0]?.result?.success === true &&
       [askedRun, askedQuietRun].every(({ run }) => run.status === "succeeded" && !run.error && run.quiet === undefined),
     { asked: askedRun.run, askedQuiet: askedQuietRun.run },
+  );
+  const awaitedRun = await automationRun("Waits for an event", awaitedQuiet.id);
+  pass(
+    "A quiet run that waits for an event is not marked as nothing new",
+    toolResults(awaitedRun.delivery.turnId, "await_event")[0]?.result?.success === true &&
+      awaitedRun.run.status === "succeeded" &&
+      awaitedRun.run.quiet === undefined,
+    { run: awaitedRun.run, wait: toolResults(awaitedRun.delivery.turnId, "await_event")[0]?.result },
   );
   report.passed = true;
 } catch (error) {
