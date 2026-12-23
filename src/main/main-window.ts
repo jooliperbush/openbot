@@ -45,7 +45,7 @@ import {
   isToggleDevToolsShortcut,
 } from "../backend/browser-shortcuts";
 import { allowPinchZoom, resetPinchZoom } from "../backend/pinch-zoom";
-import { copyAttachmentImage } from "./chat-image-clipboard";
+import { keepOnlyCopiedPicture } from "./chat-image-clipboard";
 import type { HighlightDisplay } from "./computer-use-highlight-window";
 import type { PermissionGuide } from "./computer-use-permission-help-window";
 import { shouldShowDevelopmentWindow } from "./development-profile";
@@ -812,9 +812,8 @@ function attachAppInput(
             label: t("menu.copyImage"),
             click: () => {
               if (window.isDestroyed()) return;
-              void Effect.runPromise(copyAttachmentImage(window.webContents.session, params.srcURL)).then((copied) => {
-                if (!copied && !window.isDestroyed()) window.webContents.copyImageAt(params.x, params.y);
-              });
+              window.webContents.copyImageAt(params.x, params.y);
+              void Effect.runPromise(keepOnlyCopiedPicture(window.webContents.session, params.srcURL));
             },
           };
         if (item.kind === "spelling")

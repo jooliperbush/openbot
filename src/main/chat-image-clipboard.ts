@@ -1,25 +1,26 @@
+import { ATTACHMENT_PREVIEW_SOURCE_PIXELS } from "@openbot/contracts/team-protocol/attachment-preview-v1";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Cause, Effect } from "effect";
 import { ClipboardItem, clipboard, nativeImage, type Session } from "electron";
 import { PNG_SIGNATURE } from "./agent-image-fit";
 
 const ATTACHMENT_PROTOCOLS = new Set(["openbot-attachment:", "openbot-remote-attachment:"]);
-const SCALED_COPY_PARAMETERS = ["preview", "size"];
-const COPY_DEADLINE_MS = 10_000;
+const READ_DEADLINE_MS = 10_000;
+const CHROMIUM_COPY_DEADLINE_MS = 2_000;
+const CHROMIUM_COPY_POLL_MS = 50;
 const MAX_BYTES = 32 * 1024 * 1024;
-const MAX_PIXELS = 40_000_000;
 const logger = createOpenBotLogger("chat-image-clipboard");
 
-function fullAttachmentUrl(source: string): string | null {
+function attachmentAddress(source: string): string | null {
   const url = URL.parse(source);
   if (!url || !ATTACHMENT_PROTOCOLS.has(url.protocol)) return null;
-  for (const parameter of SCALED_COPY_PARAMETERS) url.searchParams.delete(parameter);
+  url.search = "";
   return url.toString();
 }
 
-async function readAttachment(session: Session, url: string): Promise<Buffer | null> {
-  const signal = AbortSignal.timeout(COPY_DEADLINE_MS);
-  const response = await session.fetch(url, { signal });
+async function readAttachment(session: Session, address: string): Promise<Buffer | null> {
+  const signal = AbortSignal.timeout(READ_DEADLINE_MS);
+  const response = await session.fetch(`${address}?open=1`, { signal });
   if (!response.ok || Number(response.headers.get("Content-Length")) > MAX_BYTES) {
     await response.body?.cancel();
     return null;
@@ -31,18 +32,34 @@ async function readAttachment(session: Session, url: string): Promise<Buffer | n
 function isCopyablePng(file: Buffer): boolean {
   if (file.length < 24 || !file.subarray(0, 8).equals(PNG_SIGNATURE)) return false;
   const pixels = file.readUInt32BE(16) * file.readUInt32BE(20);
-  return pixels > 0 && pixels <= MAX_PIXELS && !nativeImage.createFromBuffer(file).isEmpty();
+  return pixels > 0 && pixels <= ATTACHMENT_PREVIEW_SOURCE_PIXELS && !nativeImage.createFromBuffer(file).isEmpty();
 }
 
-export const copyAttachmentImage = Effect.fn("ChatImageClipboard.copyAttachmentImage")(
+async function holdsChromiumCopyOf(address: string): Promise<boolean> {
+  if (!(await clipboard.has("image/png")) || !(await clipboard.has("text/html"))) return false;
+  for (const item of await clipboard.read()) {
+    if (!item.types.includes("text/html")) continue;
+    const html = await item.getType("text/html");
+    if ((await html.text()).includes(address)) return true;
+  }
+  return false;
+}
+
+const chromiumCopyArrived = Effect.fn("ChatImageClipboard.chromiumCopyArrived")(function* (address: string) {
+  const deadline = Date.now() + CHROMIUM_COPY_DEADLINE_MS;
+  while (!(yield* Effect.tryPromise(() => holdsChromiumCopyOf(address)))) {
+    if (Date.now() >= deadline) return false;
+    yield* Effect.sleep(CHROMIUM_COPY_POLL_MS);
+  }
+  return true;
+});
+
+export const keepOnlyCopiedPicture = Effect.fn("ChatImageClipboard.keepOnlyCopiedPicture")(
   function* (session: Session, source: string) {
-    const url = fullAttachmentUrl(source);
-    if (!url) return false;
-    const file = yield* Effect.tryPromise(() => readAttachment(session, url));
-    if (!file || !isCopyablePng(file)) {
-      logger.warn("A chat image could not be copied as a picture.", { reason: file ? "unsupported" : "unavailable" });
-      return false;
-    }
+    const address = attachmentAddress(source);
+    if (!address) return false;
+    const file = yield* Effect.tryPromise(() => readAttachment(session, address));
+    if (!file || !isCopyablePng(file) || !(yield* chromiumCopyArrived(address))) return false;
     yield* Effect.tryPromise(() =>
       clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(file)], { type: "image/png" }) })]),
     );
@@ -50,7 +67,7 @@ export const copyAttachmentImage = Effect.fn("ChatImageClipboard.copyAttachmentI
   },
   Effect.catchCause((cause) =>
     Effect.sync(() => {
-      logger.warn("A chat image could not be copied as a picture.", { cause: toLogValue(Cause.squash(cause)) });
+      logger.warn("A copied chat image kept its link.", { cause: toLogValue(Cause.squash(cause)) });
       return false;
     }),
   ),
