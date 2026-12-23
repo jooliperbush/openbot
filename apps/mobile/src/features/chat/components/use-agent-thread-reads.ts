@@ -172,7 +172,12 @@ export function useMarkThreadRead(
 export function useServerThreadReads(
   serverId: string,
   tasks: readonly AgentTask[],
-): { reads: ReadonlyMap<string, AgentTaskReadState> | null; ready: boolean; fetching: boolean; failed: boolean } {
+): {
+  reads: ReadonlyMap<string, AgentTaskReadState> | null;
+  ready: boolean;
+  isFetching: () => boolean;
+  failed: boolean;
+} {
   const queryScope = useQueryScope();
   const workspace = useMobileWorkspaceReader();
   const enabled = useThreadReadsEnabled(serverId);
@@ -201,11 +206,11 @@ export function useServerThreadReads(
       failed: enabled && results.some((result) => result.isError),
     }),
   });
-  if (!bulk) return perAgent;
+  if (!bulk) return { ...perAgent, isFetching: () => perAgent.fetching };
   return {
     reads: enabled ? (unread.data ?? NO_READS) : null,
     ready: !enabled || unread.data !== undefined || unread.isError,
-    fetching: unread.isFetching,
+    isFetching: () => unread.isFetching,
     failed: enabled && unread.isError,
   };
 }

@@ -76,7 +76,7 @@ export function ServerTasksScreen() {
     (workspace) => workspace.servers.find((item) => item.id === serverId)?.name,
   );
   const hasServer = serverName !== undefined;
-  const { agents, tasks, online, supported, ready, fetching, retry } = useServerTasks(serverId, { agentId });
+  const { agents, tasks, online, supported, ready, isFetching, retry } = useServerTasks(serverId, { agentId });
   const [showAllClosed, setShowAllClosed] = useState(false);
   const threadActions = useThreadActions(serverId);
   const serverReads = useServerThreadReads(serverId, tasks);
@@ -173,11 +173,11 @@ export function ServerTasksScreen() {
   );
   const loaded =
     ready &&
-    !fetching &&
+    !isFetching() &&
     serverReads.ready &&
-    !serverReads.fetching &&
+    !serverReads.isFetching() &&
     !attentionQueue.isPending &&
-    !attentionQueue.isFetching;
+    !attentionQueue.isFetching();
   const visit = useOrderVisit(serverId, agentId ?? "");
   const order = useHeldOrder(visit, loaded || touchHold.holds(), extendOrder);
   useEffect(() => {
