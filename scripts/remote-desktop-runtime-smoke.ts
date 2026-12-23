@@ -23,18 +23,18 @@ if (process.platform === "darwin") {
     "--external=koffi",
     `--outfile=${bundle}`,
   ]);
-  const arms = process.arch === "arm64" ? ["enter", "toggle", "panels"] : ["exit", "settled", "enter"];
+  const arms = process.arch === "arm64" ? ["control", "dock"] : ["control", "overlay", "reopen", "mode"];
   for (const arm of arms)
     run("node_modules/electron/dist/Electron.app/Contents/MacOS/Electron", [
       bundle,
       `--arm=${arm}`,
-      "--seconds=80",
+      `--seconds=${arm === "control" ? 25 : 60}`,
       `--out=${out}`,
       `--winlist=${windowList}`,
     ]);
   if (process.arch === "arm64") {
     run("bash", ["scripts/probe/app.sh", out, windowList], 300_000);
-    for (const name of ["app-ax.txt", "app-baseline.json", "app-cycles.jsonl"])
+    for (const name of ["app-ax.txt", "app-baseline.json", "app-sample.json", "app-full.txt", "app-cycles.jsonl"])
       if (existsSync(join(out, name)))
         process.stdout.write(`${`FILE ${name}\n${readFileSync(join(out, name), "utf8")}`}\n`);
   }

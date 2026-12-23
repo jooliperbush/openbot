@@ -5,11 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { app, BrowserWindow as BW, nativeImage, screen } from "electron";
+import { hideMacDockWithoutWindow } from "../../src/main/mac-dock";
 import {
   createComputerUseHighlightWindow,
   createMainWindowController,
   createMainWindowHolder,
   createScreenAskWindow,
+  showMainWindow,
 } from "../../src/main/main-window";
 import { ScreenAskWindowController } from "../../src/main/screen-ask-window";
 
@@ -146,6 +148,48 @@ async function main() {
       act();
       window.setFullScreen(false);
     }
+    const tool = (...args) => new Promise((done) => execFile(winlist, args, (_error, text) => done(text?.trim())));
+    let extraReport;
+    if (arm === "control") {
+      const sample = tool("sample", String(process.pid), "4500");
+      await wait(2300);
+      act();
+      window.setFullScreen(false);
+      extraReport = JSON.parse((await sample) || "[]");
+    }
+    if (arm === "dock") {
+      hideMacDockWithoutWindow(true);
+      await wait(delay);
+      act();
+      window.close();
+    }
+    if (arm === "overlay") {
+      const overlay = createComputerUseHighlightWindow(screen.getPrimaryDisplay().bounds);
+      await overlay.loadURL(`${url}/clear`);
+      overlay.showInactive();
+      await wait(delay);
+      act();
+      window.close();
+      await wait(delay);
+      overlay.destroy();
+    }
+    if (arm === "reopen") {
+      await wait(delay);
+      act();
+      window.close();
+      await wait(50 + Math.round(Math.random() * 850));
+      events.push(`reopen@${Date.now() - t0}`);
+      showMainWindow(window);
+    }
+    if (arm === "mode") {
+      await wait(report.cycles.length % 2 ? 2300 : delay);
+      act();
+      const change = tool("mode");
+      if (report.cycles.length % 2) window.setFullScreen(false);
+      extraReport = await change;
+      await wait(500);
+      if (window.isFullScreen()) window.close();
+    }
     if (arm === "settled") {
       await wait(3000);
       act();
@@ -160,6 +204,7 @@ async function main() {
       visible: window.isVisible(),
       fullScreen: window.isFullScreen(),
       copies: left1,
+      extraReport,
     };
     if (left1.length) {
       if (pictured < 2) {
