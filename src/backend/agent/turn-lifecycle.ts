@@ -2178,7 +2178,7 @@ export class TurnLifecycle {
       messages.some((message) => message.turnId === turnId && showsOutput(message)) ||
       this.#runningTurns.get(turnId)?.postedResult === true ||
       this.#mailbox.sentFromTurn(agentId, turnId).length > 0 ||
-      this.#requestWorkOpen(agentId, threadId)
+      this.#runWorkOpen(agentId, threadId, turnId, deliveries)
     )
       return;
     logger.info("A routine run ended with no report after its steps.", { agentId, turnId, provider: source.provider });
@@ -2187,6 +2187,22 @@ export class TurnLifecycle {
       sourceText("error.provider.routineNoReport", {
         provider: agentProviderDescriptor(source.provider).displayName,
       }),
+    );
+  }
+
+  #runWorkOpen(agentId: string, threadId: string, turnId: string, deliveries: readonly DeliveryContext[]): boolean {
+    const taskId = this.#taskForThread(agentId, threadId);
+    const turnIds = new Set([turnId]);
+    return (
+      this.#mailbox.hasRequestFromTurn(agentId, turnId) ||
+      this.#teammateWorksInBackground(agentId, taskId) ||
+      this.#hooks.awaitsChannelResult(agentId, taskId, turnIds) ||
+      this.#hooks.briefedTaskWorks(agentId, taskId, turnIds) ||
+      this.#hooks.hasOpenWait(
+        agentId,
+        deliveries.map(({ delivery }) => delivery.id),
+      ) ||
+      this.#waitingThreads.get(threadId)?.agentId === agentId
     );
   }
 
@@ -4556,7 +4572,7 @@ export class TurnLifecycle {
       if (quiet && quietTurn) {
         keepNewest(this.#quietTurns, turnId);
         if (includesRoutine)
-          this.#hooks.routineRunEndedQuiet?.(agentId, turnId, this.#requestWorkOpen(agentId, threadId));
+          this.#hooks.routineRunEndedQuiet?.(agentId, turnId, this.#runWorkOpen(agentId, threadId, turnId, deliveries));
       }
       if (settles && running?.unprompted && deliveries.length === 0 && running.continues.length > 0)
         keepNewest(this.#followUpTurns, turnId);
@@ -6022,8 +6038,7 @@ export class TurnLifecycle {
       if (this.#hooks.checkFinish !== undefined && isSearchTool(item)) keepBounded(this.#searchTurns, turnId, true);
       const failed = completed && toolFailed(item);
       const running = this.#runningTurns.get(turnId);
-      if (running && completed && !failed && RESULT_POSTING_TOOLS.has(openBotTool(item) ?? ""))
-        running.postedResult = true;
+      if (running && completed && !failed && postsResult(item)) running.postedResult = true;
       this.#traces.observe(turnId, item.id, "tool", {
         completed,
         failed,
@@ -6318,7 +6333,15 @@ const NO_ANSWER_CHECKED_PROVIDERS: ReadonlySet<AgentProviderId> = new Set([
   ...KEY_ONLY_PROVIDERS,
 ]);
 
-const RESULT_POSTING_TOOLS: ReadonlySet<string> = new Set(["messaging_post", "email_send"]);
+const RESULT_POSTING_TOOLS: ReadonlySet<string> = new Set([
+  "messaging_post",
+  "messaging_change_post",
+  "email_send",
+  "send_gmail_draft",
+  "send_outlook_draft",
+  "send_to_channel",
+  "channel_reply",
+]);
 
 const NARRATION_KEEPING_TOOLS = new Set([
   "messaging_history",
@@ -6340,7 +6363,7 @@ function keepsNarration(item: DynamicRecord, completed: boolean): boolean {
   if (tool !== null) return NARRATION_KEEPING_TOOLS.has(tool);
   if (threadItem.type !== "toolCall" || getString(threadItem, "name") !== "execute") return false;
   if (!completed) return true;
-  const calls = getArray(getRecord(getRecord(threadItem, "result"), "metadata"), "toolCalls");
+  const calls = codeModeCalls(threadItem);
   return calls.length > 0 && calls.every((call) => NARRATION_KEEPING_TOOLS.has(codeModeOpenBotTool(call) ?? ""));
 }
 
@@ -6364,6 +6387,18 @@ function channelNoteStep(item: DynamicRecord): "result" | "other" | null {
   const called = getString(args, "name") ?? getString(args, "tool") ?? getString(args, "tool_name");
   if (called === null) return null;
   return CHANNEL_RESULT_NAME.test(called) ? "result" : "other";
+}
+
+function codeModeCalls(item: ThreadItem): readonly unknown[] {
+  if (item.type !== "toolCall" || getString(item, "name") !== "execute") return [];
+  return getArray(getRecord(getRecord(item, "result"), "metadata"), "toolCalls");
+}
+
+function postsResult(item: ThreadItem): boolean {
+  const codeCalls = codeModeCalls(item).filter((call) => getString(call, "status") !== "error");
+  return [openBotTool(item), ...codeCalls.map(codeModeOpenBotTool)].some(
+    (tool) => tool !== null && RESULT_POSTING_TOOLS.has(tool),
+  );
 }
 
 function codeModeOpenBotTool(call: unknown): string | null {
