@@ -323,8 +323,15 @@ export class WhatsAppPostUnconfirmed extends Error {
   }
 }
 
+export class WhatsAppNoDeviceList extends Error {
+  constructor() {
+    super("no_device_list");
+    this.name = "WhatsAppNoDeviceList";
+  }
+}
+
 export type MessagingUploadSkip =
-  | { reason: "empty" | "unreadable" | "offline" | "no_answer" }
+  | { reason: "empty" | "unreadable" | "offline" | "no_answer" | "no_device_list" }
   | { reason: "too_large"; limitBytes: number }
   | { reason: "refused"; code: string };
 

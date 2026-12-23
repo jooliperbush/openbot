@@ -104,6 +104,7 @@ import {
   TelegramCallError,
   WhatsAppAnswerPartlySent,
   WhatsAppFailureSend,
+  WhatsAppNoDeviceList,
   WhatsAppPostNeedsConfirmation,
   WhatsAppPostUnconfirmed,
   WhatsAppRefusedError,
@@ -2153,7 +2154,11 @@ export class MessagingService {
       Effect.catch((failure) => {
         const error = `${refusal(failure)} A long text goes in more than one post, so a part of it can be posted already. Do not post it again only because of this error.`;
         if (!(failure.cause instanceof WhatsAppPostUnconfirmed))
-          return Effect.succeed({ error, failure: "unknown" as const });
+          return Effect.succeed(
+            failure.cause instanceof WhatsAppNoDeviceList
+              ? { error: refusal(failure), failure: "not-running" as const }
+              : { error, failure: "unknown" as const },
+          );
         return uploadFiles.pipe(
           Effect.map((upload) => ({
             error: `${error}${unconfirmedPostFilesNote(files, upload.skipped)}`,
@@ -2502,7 +2507,10 @@ export class MessagingService {
         Effect.gen({ self: this }, function* () {
           const cause = failure instanceof MessagingOperationFailed ? failure.cause : null;
           const partlySent = cause instanceof WhatsAppAnswerPartlySent;
-          if ((partlySent ? cause.cause : cause) instanceof WhatsAppRefusedError) {
+          const reason = partlySent ? cause.cause : cause;
+          const noDeviceList = reason instanceof WhatsAppNoDeviceList;
+          const lastAttempt = (this.#finalFailures.get(key) ?? 0) + 1 >= FINAL_POST_ATTEMPTS;
+          if (reason instanceof WhatsAppRefusedError || (noDeviceList && (partlySent || lastAttempt))) {
             if (final.answer || final.replacesAnswer)
               this.#noteUndelivered(
                 key.slice(0, key.indexOf(":")),
@@ -2519,7 +2527,7 @@ export class MessagingService {
           const failures = (this.#finalFailures.get(key) ?? 0) + 1;
           this.#finalFailures.set(key, failures);
           let current = post;
-          if (final.answer) {
+          if (final.answer && !noDeviceList) {
             current = {
               ...post,
               final: {
@@ -2998,7 +3006,13 @@ function unconfirmedPostFilesNote(files: MessagingAnswerFile[], skipped: string[
   return skipped.length ? ` These files were not sent: ${skipped.join(", ")}.` : " The files of this post were sent.";
 }
 
+const WHATSAPP_NO_DEVICE_LIST =
+  "OpenBot sent nothing: WhatsApp did not answer when OpenBot asked where to deliver the message. The connection and place ids are not the cause. Tell the user that the message was not sent. You can post it again in a few minutes.";
+const WHATSAPP_NO_DEVICE_LIST_FOR_REST =
+  "WhatsApp did not answer when OpenBot asked where to deliver the rest of the text, so only the first part was sent. Tell the user that the rest is missing.";
+
 const WHATSAPP_LOCAL_REFUSALS = new Map([
+  ["no_device_list", WHATSAPP_NO_DEVICE_LIST],
   [
     "place_unknown",
     "OpenBot sent nothing: this place is not a WhatsApp chat id or phone number. Get the place ids with openbot.messaging_list_places. To answer the conversation that you answer now, give the answer in your normal reply. Do not tell the user to allow a chat because of this error.",
@@ -3095,6 +3109,8 @@ function uploadSkipText(skip: MessagingUploadSkip): string {
       return TELEGRAM_RELAY_OFFLINE;
     case "no_answer":
       return `${TELEGRAM_RELAY_TIMEOUT} The file can be in the place already: do not post it again only because of this.`;
+    case "no_device_list":
+      return "WhatsApp did not answer when OpenBot asked where to deliver this file, so the file was not sent. You can post the file again in a few minutes.";
     case "refused":
       return `The platform refused it: ${skip.code}.`;
   }
@@ -3142,6 +3158,7 @@ function refusal(failure: MessagingAdapterError): string {
   const cause = failure.cause;
   if (cause instanceof WhatsAppRefusedError)
     return `WhatsApp refused the message: ${cause.code}. It was not delivered. Do not post it again: tell the user that WhatsApp did not deliver it.`;
+  if (cause instanceof WhatsAppAnswerPartlySent) return WHATSAPP_NO_DEVICE_LIST_FOR_REST;
   const local = cause instanceof Error ? WHATSAPP_LOCAL_REFUSALS.get(cause.message) : undefined;
   if (local) return local;
   if (cause instanceof DiscordApiError && cause.code === "unknown_guild") return DISCORD_NOT_LINKED;
