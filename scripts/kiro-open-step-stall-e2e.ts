@@ -22,7 +22,8 @@ const EXPECTED_LIMIT_MS = 30 * 60_000;
 const LIMIT_MS = EXPECTED_LIMIT_MS / SCALE;
 const STALL_MS = LIMIT_MS / 2;
 const PAST_LIMIT_MS = LIMIT_MS * 2.5;
-const TURN_TIMEOUT_MS = LIMIT_MS * 6;
+const TURN_TIMEOUT_MS = LIMIT_MS * 8;
+const SUBAGENT_TURNS = ["subagent v2", "subagent v3", "subagent v2 then hang"] as const;
 
 interface TimedTurn extends TurnResult {
   elapsedMs: number;
@@ -36,6 +37,7 @@ interface Report {
   next?: TimedTurn;
   progress?: TimedTurn;
   approval?: TimedTurn;
+  subagents: Partial<Record<(typeof SUBAGENT_TURNS)[number], TimedTurn>>;
   failure?: string;
 }
 
@@ -44,6 +46,7 @@ const log = join(root, "agent.jsonl");
 const profile = customAgentFlavor("kiro-cli");
 const report: Report = {
   passed: false,
+  subagents: {},
   profileLimitMs: Object.fromEntries(
     ["kiro-cli", "C:\\Kiro\\kiro-cli.exe", "some-agent"].map((command) => [
       command,
@@ -104,6 +107,9 @@ try {
     turn(asking, "approval").then((result) => {
       report.approval = result;
     }),
+    ...SUBAGENT_TURNS.map(async (mode) => {
+      report.subagents[mode] = await turn(await startThread(client, { cwd: workspace }), mode);
+    }),
   ]);
   report.cancels = (await readJsonl<{ event: string }>(log)).filter((entry) => entry.event === "cancel").length;
   for (const result of results) if (result.status === "rejected") throw result.reason;
@@ -120,12 +126,23 @@ try {
     "The chat names the hung command.",
   );
   assert.ok((report.hang?.elapsedMs ?? 0) >= LIMIT_MS, "The turn does not end before the limit.");
-  assert.equal(report.cancels, 1, "Only the hung session gets session/cancel.");
+  assert.equal(report.cancels, 2, "Only the two hung sessions get session/cancel.");
   assert.equal(report.next?.status, "completed", "The next message in the same chat completes.");
   assert.equal(report.progress?.status, "completed", "A command that prints past the limit completes.");
   assert.ok((report.progress?.elapsedMs ?? 0) >= PAST_LIMIT_MS, "The printing command ran past the limit.");
   assert.equal(report.approval?.status, "completed", "A command that waits for the user past the limit completes.");
   assert.ok((report.approval?.elapsedMs ?? 0) >= PAST_LIMIT_MS, "The approval waited past the limit.");
+  for (const mode of ["subagent v2", "subagent v3"] as const) {
+    const subagent = report.subagents[mode];
+    assert.equal(subagent?.status, "completed", `A subagent that works past the limit completes (${mode}).`);
+    assert.ok((subagent?.elapsedMs ?? 0) >= PAST_LIMIT_MS, `The subagent worked past the limit (${mode}).`);
+  }
+  const hungAfterSubagent = report.subagents["subagent v2 then hang"];
+  assert.equal(hungAfterSubagent?.status, "failed", "A command that hangs after a subagent still fails the turn.");
+  assert.ok(
+    (hungAfterSubagent?.elapsedMs ?? 0) >= PAST_LIMIT_MS + LIMIT_MS,
+    "The limit starts again when the subagent ends.",
+  );
   report.passed = true;
 } catch (error) {
   report.failure = error instanceof Error ? (error.stack ?? error.message) : String(error);

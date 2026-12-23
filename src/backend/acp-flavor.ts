@@ -226,6 +226,7 @@ export interface AcpFlavor {
   turnStallMs?: number;
   openToolStallMs?: number;
   runsCommand?: (step: ThreadItem) => boolean;
+  startsSubagent?: (update: SessionUpdate) => boolean;
   subagentTools?: readonly string[];
   mcpServersPerDirectory?: true;
   mcpServersLoadWithSession?: true;
@@ -897,6 +898,11 @@ const CUSTOM_ANTIGRAVITY_FLAVOR: AcpFlavor = {
   elicitationQuestionInTitle: true,
 };
 
+function startsKiroSubagent(update: SessionUpdate): boolean {
+  const mark = isRecord(update._meta) ? update._meta.kiro : undefined;
+  return isRecord(mark) && (mark.toolName === "subagent" || mark.kind === "agent-subtask");
+}
+
 const CUSTOM_AGENT_FLAVORS: Readonly<Partial<Record<string, AcpFlavor>>> = {
   omp: OMP_ACP_FLAVOR,
   agy: CUSTOM_ANTIGRAVITY_FLAVOR,
@@ -960,6 +966,7 @@ const CUSTOM_AGENT_FLAVORS: Readonly<Partial<Record<string, AcpFlavor>>> = {
     mcpToolCallLimitMs: 120_000,
     modelConfigId: "model",
     openToolStallMs: 30 * 60_000,
+    startsSubagent: startsKiroSubagent,
   },
   opencode: { ...CUSTOM_ACP_FLAVOR, openCodeExecute: true },
 };

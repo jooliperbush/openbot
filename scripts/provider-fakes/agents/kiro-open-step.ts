@@ -27,6 +27,21 @@ function openCommand(toolCallId: string): SessionUpdate {
   };
 }
 
+const SUBAGENT_MARKS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "subagent v2": { toolName: "subagent" },
+  "subagent v3": { kind: "agent-subtask", agentSubtaskId: "subtask-1" },
+};
+
+function openSubagent(toolCallId: string, mark: Readonly<Record<string, string>>): SessionUpdate {
+  return {
+    sessionUpdate: "tool_call",
+    toolCallId,
+    title: "Spawning agent crew",
+    rawInput: { mode: "blocking", task: "Review the page", stages: [{ name: "review", role: "kiro_default" }] },
+    _meta: { kiro: mark },
+  };
+}
+
 function commandOutput(toolCallId: string, text: string): SessionUpdate {
   return {
     sessionUpdate: "tool_call_update",
@@ -72,6 +87,26 @@ serveFakeAcpAgent(
         setTimeout(() => {
           clearInterval(printing);
           finish("progress done");
+        }, progressMs);
+        return;
+      }
+      const subagentMark = SUBAGENT_MARKS[mode.replace(" then hang", "")];
+      if (subagentMark) {
+        const child = `child-${toolCallId}`;
+        peer.update(sessionId, openSubagent(toolCallId, subagentMark));
+        peer.notify("_kiro.dev/subagent/list_update", { subagents: [{ sessionId: child, sessionName: "review" }] });
+        const working = setInterval(
+          () => peer.update(child, commandOutput("child-shell", "still reviewing")),
+          progressGapMs,
+        );
+        setTimeout(() => {
+          clearInterval(working);
+          if (!mode.endsWith("then hang")) {
+            finish("subagent done");
+            return;
+          }
+          peer.update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
+          peer.update(sessionId, openCommand(`${toolCallId}-command`));
         }, progressMs);
         return;
       }
