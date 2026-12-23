@@ -1,7 +1,7 @@
 import { avatarHeadColor } from "@openbot/brand/bloub-avatar";
 import { ROUTINE_MINIMUM_INTERVAL_MINUTES } from "@openbot/contracts/ipc";
 import type { RemoteWorkspacePreferences } from "@openbot/team-client";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { type UseQueryResult, useQueries, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useRef } from "react";
 import { useCSSVariable } from "uniwind";
 import { useAppLock } from "@/features/app-lock/model/app-lock";
@@ -13,9 +13,9 @@ import { supportLog, supportLogValue } from "@/features/support/model/support-lo
 import { buildWatchSnapshot, WATCH_SNAPSHOT_LIVE_KEYS } from "@/features/watch/model/watch-snapshot";
 import { useMobileWorkspaceActions, useMobileWorkspaceSelector } from "@/features/workspace/context/workspace-store";
 import { phoneSidebarPins } from "@/features/workspace/model/agent-pins";
+import { isConnectionStop } from "@/features/workspace/model/connection-waits";
 import { queryKeys } from "@/features/workspace/model/query-keys";
 import { showsOnline } from "@/features/workspace/model/server-status";
-import { loadOldWidgetRoutines } from "@/features/workspace/model/team-events";
 import type { MobileAgent, MobileServer } from "@/features/workspace/model/workspace-types";
 import { currentText, type MobileText, useText } from "@/shared/lib/text";
 import { useAppForeground } from "@/shared/lib/use-app-foreground";
@@ -89,6 +89,11 @@ function sendWidgets(kit: WidgetKit, set: Partial<WidgetPropsSet>, now: number):
     supportLog.add("warn", "app", `Widgets not updated: ${supportLogValue(error)}`);
     return false;
   }
+}
+
+function keepsRoutines(query: UseQueryResult): boolean {
+  if (!query.isError || query.isFetching || isConnectionStop(query.error)) return true;
+  return Date.now() - query.dataUpdatedAt < ROUTINE_REFRESH_MS;
 }
 
 type AgentOption = { name: string; value: string };
@@ -189,7 +194,7 @@ function WidgetKitSync({
           })),
     combine: (queries) =>
       queries.flatMap((query) =>
-        query.data && (!query.isError || Date.now() - query.dataUpdatedAt < ROUTINE_REFRESH_MS)
+        query.data && keepsRoutines(query)
           ? [{ ...query.data, updatedAt: query.dataUpdatedAt, refreshing: query.isFetching }]
           : [],
       ),
@@ -328,11 +333,11 @@ function WidgetKitSync({
     sentAt.current = now;
   }, [kit]);
 
-  const appSwitch = useRef(foreground);
+  const wasForeground = useRef(foreground);
   useEffect(() => {
-    if (appSwitch.current === foreground) return;
-    appSwitch.current = foreground;
-    loadOldWidgetRoutines(queryClient, scope);
+    if (foreground && !wasForeground.current)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.widgetRoutines(scope, "").slice(0, -1) });
+    wasForeground.current = foreground;
   }, [foreground, queryClient, scope]);
 
   const sentInBackground = useRef<string | null>(null);

@@ -255,18 +255,6 @@ function widgetRoutinesChanged(client: QueryClient, scope: QueryScope, serverId:
   loads.load();
 }
 
-export function loadOldWidgetRoutines(client: QueryClient, scope: QueryScope): void {
-  for (const loads of widgetRoutineLoads.get(client)?.values() ?? []) if (loads.changed) loads.load();
-  void client.refetchQueries(
-    {
-      queryKey: queryKeys.widgetRoutines(scope, "").slice(0, -1),
-      type: "active",
-      predicate: (query) => query.state.isInvalidated,
-    },
-    { cancelRefetch: false },
-  );
-}
-
 function forgetWidgetRoutineLoads(client: QueryClient, scope: QueryScope, serverId: string): void {
   const servers = widgetRoutineLoads.get(client);
   const id = JSON.stringify([...scope, serverId]);
@@ -308,14 +296,14 @@ function scheduleRoutineRefresh(client: QueryClient, scope: QueryScope, serverId
     current.pending = true;
     return;
   }
-  const refresh = { pending: false };
+  const refresh = { pending: true };
   scheduled.set(id, refresh);
   const flush = async () => {
     if (scheduled.get(id) !== refresh) return;
+    if (refresh.pending) widgetRoutinesChanged(client, scope, serverId);
     refresh.pending = false;
     const calendars = { queryKey: queryKeys.serverRoutines(scope, serverId) };
     const reading = client.isFetching(calendars) > 0;
-    widgetRoutinesChanged(client, scope, serverId);
     await Promise.all(
       [calendars, { queryKey: queryKeys.routineWebhooks(serverId) }].map((filters) =>
         client.invalidateQueries(filters, { cancelRefetch: false }),
