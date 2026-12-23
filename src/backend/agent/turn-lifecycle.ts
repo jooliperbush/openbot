@@ -4518,9 +4518,13 @@ export class TurnLifecycle {
       const failure = refusedFailure ?? safetyFailure ?? reportedError;
       if (refused) yield* this.#hooks.dropRefusedSession(agentId, threadId);
       if (refused || safetyFailure !== null) {
+        const refusedContext =
+          refused && failureCause === "context_too_long"
+            ? { causeCode: failureCause, provider: running.client.provider, model, turnId }
+            : undefined;
         const context =
           safetyFailure === null || block === undefined
-            ? undefined
+            ? refusedContext
             : { causeCode: "content_blocked" as const, provider: block.provider, model, turnId };
         if (laneTaskId !== null && failure !== undefined) {
           this.#hooks.emitFailure?.({ code: "agent_error", agentId, causeCode: classifyFailure(failure), ...context });
