@@ -531,8 +531,7 @@ export class UsageLimitGate {
       reason: null,
       timer: null,
     };
-    if (providerText) limit.reason = { agentId, text: providerText };
-    else if (limit.backupWait) limit.reason = null;
+    limit.reason = providerText ? { agentId, text: providerText } : null;
     limit.backupWait = backupWait && (held?.backupWait ?? true);
     const future = (value: number | null) => (value !== null && value * 1_000 > Date.now() ? value : null);
     const named = trialFailed ? null : future(resetsAt);

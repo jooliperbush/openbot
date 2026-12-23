@@ -5604,7 +5604,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
                   : "usage-limit-ended",
         previousChoice,
         !leaving ? null : spentBalance ? "spent" : unlicensed ? "unlicensed" : null,
-        leaving,
+        leaving && (failingOver || leavesBackupWait),
         leaving && continuesStartedWork,
       );
     const profileChanged = standingProfileChanged(previous, agent, this.#store.agentDefaults());
@@ -6347,7 +6347,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     reason: ModelSwitchNote,
     left: AgentModelChoice | undefined,
     held: "spent" | "unlicensed" | null,
-    leftForProvider: boolean,
+    showsError: boolean,
     continuedStartedWork = false,
   ): void {
     const joined = agentModelChoice(agent);
@@ -6366,7 +6366,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const accountName = account?.label || (email ? account?.email : null);
       return accountName ? `${accountName} · ${model}` : model;
     };
-    const failure = leftForProvider && left ? this.#usageLimits.failureReason(usageLimitOf(left), agent.id) : null;
+    const failure = showsError && left ? this.#usageLimits.failureReason(usageLimitOf(left), agent.id) : null;
     const failureReason = failure ? redactText(this.#mcp.redact(failure)).trim() : "";
     const note = (email: boolean) => {
       const model = name(joined, email);

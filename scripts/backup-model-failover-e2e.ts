@@ -1729,6 +1729,7 @@ try {
   }
 
   await check("a usage limit after partial work continues on the backup", async () => {
+    const eventsBefore = events.length;
     const trace = observeAttempts();
     const file = join(root, "requirements.txt");
     await writeFile(file, "Check the saved work and complete the last step.\n");
@@ -1749,7 +1750,11 @@ try {
     assert.ok(delivery?.delivery.turnId);
     const foreign = mailbox.deliveryForProviderMessage(stayer.id, delivery.delivery.turnId);
     assert.equal(foreign, null, "Another agent cannot use this turn to look up the delivery.");
-    return { outcome, models };
+    const note = (await markers(mover.id, MODEL_SWITCH_ITEM_TYPES["usage-limit"])).at(-1);
+    assert.equal(note, sourceText("status.agent.modelSwitchedForLimit", { model: modelName(BACKUP) }));
+    const switchErrors = switchErrorsFor(mover.id, eventsBefore);
+    assert.deepEqual(switchErrors, [], "A usage limit sends no provider error for the toast.");
+    return { outcome, models, note };
   });
 
   for (const [mode, expected] of [
