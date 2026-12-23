@@ -1237,11 +1237,13 @@ window.
   puts the tab into the OpenBot group of its window, and detaches after 30 s with no command. Page
   scripts run in one isolated world per tab, made again after a navigation. `snapshot` keeps a map from
   each `ref` to its element in that world, where page scripts cannot change it. A command gets `not-found` for a closed tab.
-  `select` sets the option in the page and sends `input` and `change`. It does not click, because Chrome
-  can show the list of a `<select>` outside the page. It finds an option by its value, then by its label,
-  and fails on a missing, ambiguous or disabled option. It asks the same approvals as `type`, also for a
-  `cc-*` dropdown. When the page changes the dropdown again, the answer says what it shows
-  now. `snapshot` lists at most 30 options of each dropdown, except for a payment field.
+  `select` sets the option in the page and sends `input` and `change`. It does not click, because
+  Chrome can show the list of a `<select>` outside the page. It finds an option by the text that the
+  snapshot shows, then by its value, because the agent does not see the values. It fails on a missing,
+  ambiguous or disabled option. It asks the same approvals as `type`, also for a `cc-*` dropdown. When
+  the page changes the dropdown again, the answer says what it shows now. `type` at a `<select>` fails
+  and names `select_option`: Chrome would put the text into the field that had the focus before.
+  `snapshot` lists at most 30 options of each dropdown, except for a payment field.
   `scripts/browser-extension-select-e2e.ts` checks this in Chromium.
   A page dialog (`alert`, `confirm`, `prompt`, `beforeunload`, also from a frame) stops the tab. The
   executor never answers it: each command on that tab except `close_tab` then fails at once, also a

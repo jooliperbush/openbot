@@ -29,6 +29,8 @@ const TAB_NOT_ANSWERING =
 const OTHER_EXTENSION_REFUSAL = /Cannot access a chrome-extension:\/\/ URL of different extension/iu;
 const OTHER_EXTENSION_BLOCKS =
   'Another Chrome extension shows its own part inside this page, so Chrome does not let OpenBot read or use the page. Do not try again now. Tell the person: in Chrome, click the Extensions button (the puzzle piece) next to the address bar, and turn off the other extensions for this site one at a time, or set their site access to "When you click the extension". Password managers and writing helpers often do this. Then reload the page. Try again only after the person says that it is done.';
+const TYPED_AT_DROPDOWN =
+  "This field is a dropdown, so typing cannot choose an option. Nothing was typed. Use select_option with the text of the option. If that is refused, ask the person to choose the option in the tab.";
 const SNAPSHOT_TEXT = 40_000;
 const SNAPSHOT_ELEMENTS = 400;
 const FRAME_WAIT_MS = 5_000;
@@ -1075,6 +1077,7 @@ interface Located {
   download: boolean;
   password: boolean;
   payment: boolean;
+  dropdown: boolean;
 }
 
 async function locate(id: number, target: ClientBrowserTarget, focus: boolean): Promise<Located> {
@@ -1089,7 +1092,7 @@ async function locate(id: number, target: ClientBrowserTarget, focus: boolean): 
   if (value.found !== true) throw new BrowserCommandError("failed", isString(value.reason) ? value.reason : gone);
   const box = frame ? await frameBox(id, frame, await listFrames(id)).catch(quiet) : null;
   if (frame && !box) throw new BrowserCommandError("failed", gone);
-  const { x, y, label, href, download, password, payment } = value;
+  const { x, y, label, href, download, password, payment, dropdown } = value;
   if (
     !isNumber(x) ||
     !isNumber(y) ||
@@ -1097,10 +1100,11 @@ async function locate(id: number, target: ClientBrowserTarget, focus: boolean): 
     !isString(href) ||
     !isBoolean(download) ||
     !isBoolean(password) ||
-    !isBoolean(payment)
+    !isBoolean(payment) ||
+    !isBoolean(dropdown)
   )
     throw new BrowserCommandError("failed", "The page did not answer.");
-  return { x: x + (box?.x ?? 0), y: y + (box?.y ?? 0), label, href, download, password, payment };
+  return { x: x + (box?.x ?? 0), y: y + (box?.y ?? 0), label, href, download, password, payment, dropdown };
 }
 
 async function mouseClick(id: number, x: number, y: number): Promise<void> {
@@ -1142,14 +1146,16 @@ async function click(
 async function focusAllowedField(
   id: number,
   url: string,
-  target: ClientBrowserTarget,
+  command: Extract<ClientBrowserCommand, { kind: "type" | "select" }>,
   context: CommandContext,
 ): Promise<{ found: Located; frame: Frame | undefined }> {
+  const { target } = command;
   const frame = frameOf(id, target);
   await context.allow("site", url, targetWords(target));
   await allowFrame(url, frame, targetWords(target), context);
   await attachForInput(id);
   const found = await locate(id, target, false);
+  if (command.kind === "type" && found.dropdown) throw new BrowserCommandError("failed", TYPED_AT_DROPDOWN);
   const site = frameSite(frame, url);
   if (found.password) await context.allow("password", site, found.label);
   else if (found.payment) await context.allow("payment", site, found.label);
@@ -1166,7 +1172,7 @@ async function selectOption(
   command: Extract<ClientBrowserCommand, { kind: "select" }>,
   context: CommandContext,
 ): Promise<ClientBrowserResult> {
-  const { found, frame } = await focusAllowedField(id, url, command.target, context);
+  const { found, frame } = await focusAllowedField(id, url, command, context);
   const { value, tab } = await afterAction(id, () => {
     agentControls(id);
     return inPage(id, pageSelect, command.values, frame);
@@ -1183,7 +1189,7 @@ async function typeText(
   command: Extract<ClientBrowserCommand, { kind: "type" }>,
   context: CommandContext,
 ): Promise<ClientBrowserResult> {
-  const { found } = await focusAllowedField(id, url, command.target, context);
+  const { found } = await focusAllowedField(id, url, command, context);
   if (command.text) await send(id, "Input.insertText", { text: command.text });
   else await pressKey(id, "Backspace");
   const tab = command.submit ? (await afterAction(id, () => pressKey(id, "Enter"))).tab : await chrome.tabs.get(id);
@@ -1369,7 +1375,7 @@ function pageSnapshot(input: { text: number; elements: number; interactive: stri
     const name = clean(
       element.getAttribute("aria-label") ||
         ((field ?? select)?.labels?.[0]?.innerText ?? "") ||
-        element.innerText ||
+        (select ? "" : element.innerText) ||
         element.getAttribute("placeholder") ||
         element.getAttribute("title") ||
         (field && (field.type === "submit" || field.type === "button") ? field.value : ""),
@@ -1379,7 +1385,7 @@ function pageSnapshot(input: { text: number; elements: number; interactive: stri
     if (field && !password && !payment && field.type !== "submit" && field.type !== "button") {
       value = field.type === "checkbox" || field.type === "radio" ? "" : clean(field.value, 80);
     } else if (element instanceof HTMLTextAreaElement && !payment) value = clean(element.value, 80);
-    else if (select) value = clean(select.selectedOptions[0]?.text ?? "", 80);
+    else if (select && !payment) value = clean(select.selectedOptions[0]?.text ?? "", 80);
     const flags = [
       password ? "password field" : "",
       payment ? "payment field" : "",
@@ -1730,18 +1736,23 @@ function pageSelect(values: string[]) {
   const options = [...select.options];
   const wanted = new Set<HTMLOptionElement>();
   for (const value of values) {
-    const byValue = options.filter((option) => option.value === value);
-    const matches = byValue.length
-      ? byValue
-      : options.filter((option) => [option.label, option.text].some((text) => plain(text) === plain(value)));
-    const [match] = matches;
-    if (!match)
+    const shown = plain(value);
+    const cut = shown.endsWith("…") ? shown.slice(0, -1) : null;
+    const texts = (option: HTMLOptionElement) => [plain(option.label), plain(option.text)];
+    const matches =
+      [
+        options.filter((option) => texts(option).includes(shown)),
+        options.filter((option) => option.value === value),
+        cut ? options.filter((option) => texts(option).some((text) => text.startsWith(cut))) : [],
+      ].find((found) => found.length > 0) ?? [];
+    if (!matches.length)
       return failed(`The dropdown has no option "${value}". Options: ${quoted(options.map((o) => plain(o.label)))}`);
-    if (matches.length > 1)
+    if (new Set(matches.map((option) => option.value)).size > 1)
       return failed(
         `More than one option is "${value}". Use one of these option values: ${quoted(matches.map((o) => o.value))}`,
       );
-    if (match.matches(":disabled")) return failed(`The option "${value}" is disabled.`);
+    const match = matches.find((option) => !option.matches(":disabled"));
+    if (!match) return failed(`The option "${value}" is disabled.`);
     wanted.add(match);
   }
   const chosen = quoted([...wanted].map((option) => plain(option.label)));
@@ -1823,7 +1834,13 @@ function pageLocate(input: { target: ClientBrowserTarget; focus: boolean; intera
   }
   if (!element) return { found: false };
   const fields = "input, textarea, select, [contenteditable=''], [contenteditable=true]";
-  let field = element.matches(fields) ? element : (element.querySelector(fields) ?? element.closest(fields) ?? element);
+  const labelled = element.closest("label")?.control;
+  let field = element.matches(fields)
+    ? element
+    : (element.querySelector(fields) ??
+      element.closest(fields) ??
+      (labelled?.matches(fields) ? labelled : null) ??
+      element);
   while (!field.matches(fields) && field.shadowRoot) {
     const inner = field.shadowRoot.querySelector(fields);
     if (!inner) break;
@@ -1869,6 +1886,7 @@ function pageLocate(input: { target: ClientBrowserTarget; focus: boolean; intera
     href: link instanceof HTMLAnchorElement ? link.href : "",
     download: link instanceof HTMLAnchorElement && link.hasAttribute("download"),
     password: field instanceof HTMLInputElement && field.type === "password",
+    dropdown: field instanceof HTMLSelectElement,
     payment: [element, field].some(opaque) || tokens.some((token) => token.startsWith("cc-")),
   };
 }

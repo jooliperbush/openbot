@@ -112,13 +112,17 @@ const top = Bun.serve({
   addEventListener("input", (event) => seen.push("input:" + event.target.id + ":" + event.target.value));
   addEventListener("change", (event) => seen.push("change:" + event.target.id + ":" + event.target.value));
 </script>
+<input id="name" aria-label="Name">
 <label for="company">Company</label>
 <select id="company"><option value="">Select…</option><option value="empresario-ia">Empresário IA (empresario-ia)</option><option value="outra">Outra</option></select>
 <select id="tags" aria-label="Tags" multiple><option selected>Red</option><option>Green</option><option>Blue</option></select>
 <select id="twins" aria-label="Twins"><option>None</option><option value="a">Same</option><option value="b">Same</option><option value="c" disabled>Closed</option><optgroup label="Off" disabled><option value="d">Grouped</option></optgroup></select>
+<select id="shifted" aria-label="Shifted"><option value="0">1</option><option value="1">2</option></select>
+<select id="repeated" aria-label="Repeated"><option value="">None</option><option value="US">United States</option><option value="CA">Canada</option><option value="US">United States</option></select>
+<select id="wordy" aria-label="Wordy"><option>Short</option><option value="w">${"Very long delivery option ".repeat(8)}</option></select>
 <select id="off" aria-label="Off" disabled><option>One</option><option>Two</option></select>
 <select id="menu" aria-label="Menu" onchange="this.selectedIndex = 0"><option>Add…</option><option>Page</option></select>
-<select id="month" aria-label="Month" autocomplete="cc-exp-month"><option>01</option><option>02</option></select>
+<select id="month" aria-label="Month" autocomplete="cc-exp-month"><option>01</option><option selected>07</option><option>02</option></select>
 <select id="long" aria-label="Long">${Array.from({ length: 45 }, (_, index) => `<option>Item ${index + 1}</option>`).join("")}</select>
 <select id="go" aria-label="Go" onchange="location.href = this.value"><option value="">Stay</option><option value="/next">Next page</option></select>
 <button type="button">Plain button</button>
@@ -190,7 +194,7 @@ try {
     )?.[1];
   assert.ok(companyRef, "The snapshot names the dropdown by its label and lists its options.");
   assert.match(snapshot, /select "Long".*"Item 30", 15 more/, "A long dropdown lists 30 options and the number left.");
-  assert.doesNotMatch(snapshot, /select "Month".*options:/, "A payment dropdown lists no options.");
+  assert.match(snapshot, /select "Month" \(payment field\)\n/, "A payment dropdown shows no options and no choice.");
   assert.doesNotMatch(snapshot, /select "Twins".*(?:Closed|Grouped)/, "A disabled option is not listed.");
   const shippingRef = /\[(e\d+)\] select "Shipping/.exec(snapshot)?.[1];
   assert.ok(shippingRef, "The snapshot gives a ref for the dropdown in the cross-origin frame.");
@@ -207,6 +211,43 @@ try {
   assert.deepEqual(await valuesOf("#company"), ["empresario-ia"]);
   await select("chosen empty value", "#company", "");
   assert.deepEqual(await valuesOf("#company"), [""]);
+
+  await takeSeen();
+  await command("type into a field", {
+    kind: "type",
+    tabId,
+    target: { css: "#name" },
+    text: "Ana",
+    submit: false,
+  });
+  assert.deepEqual(await takeSeen(), ["input:name:Ana"]);
+  const typed = await command("type at a dropdown", {
+    kind: "type",
+    tabId,
+    target: { css: "#company" },
+    text: "Outra",
+    submit: false,
+  });
+  assert.match(typed, /^Error: This field is a dropdown.*select_option/);
+  assert.equal(await page.locator("#name").inputValue(), "Ana", "Text for a dropdown does not go into another field.");
+  assert.deepEqual(await valuesOf("#company"), [""]);
+
+  await command("target by the label text", {
+    kind: "select",
+    tabId,
+    target: { text: "Company" },
+    values: ["Outra"],
+  });
+  assert.deepEqual(await valuesOf("#company"), ["outra"]);
+  await select("reset", "#company", "");
+  await select("text before value", "#shifted", "1");
+  assert.deepEqual(await valuesOf("#shifted"), ["0"], "The text that the snapshot shows wins over a hidden value.");
+  await select("repeated option", "#repeated", "United States");
+  assert.deepEqual(await valuesOf("#repeated"), ["US"]);
+  const cutText = /"(Very long[^"]*…)"/.exec(snapshot)?.[1];
+  assert.ok(cutText, "The snapshot cuts a very long option.");
+  await select("cut text", "#wordy", cutText);
+  assert.deepEqual(await valuesOf("#wordy"), ["w"]);
 
   await select("multiple", "#tags", "Green", "Blue");
   assert.deepEqual(await valuesOf("#tags"), ["Green", "Blue"]);
@@ -237,11 +278,23 @@ try {
   assert.equal(await frame?.locator("#shipping").inputValue(), "fast", "The choice reached the cross-origin frame.");
   await background.close();
 
+  const typedMonth = await command("type at a payment dropdown", {
+    kind: "type",
+    tabId,
+    target: { css: "#month" },
+    text: "02",
+    submit: false,
+  });
+  assert.match(typedMonth, /^Error: This field is a dropdown/);
   await select("payment", "#month", "02");
   assert.deepEqual(await valuesOf("#month"), ["02"]);
   const asks = await worker.evaluate<unknown>("globalThis.asks");
   report.asks = asks;
   assert.ok(Array.isArray(asks));
+  assert.ok(
+    !asks.some((ask) => isDynamicRecord(ask) && ask.action === "type" && ask.kind === "payment"),
+    "Typing at a payment dropdown asks no approval, because it never runs.",
+  );
   const selectAsks = asks.filter((ask) => isDynamicRecord(ask) && ask.action === "select");
   assert.equal(
     selectAsks.filter((ask) => ask.kind === "payment").length,
