@@ -94,7 +94,7 @@ const config = { config: { mcp_servers: {} }, layers: [{ name: { type: "user", f
 let buffer = "";
 let threads = 0;
 let turns = 0;
-let limitHit = false;
+const limitsHit = new Set();
 let spent = false;
 const limitResetsAt = Math.floor(Date.now() / 1000) + 3600;
 const waiting = new Map();
@@ -151,7 +151,7 @@ const answer = (message) => {
   switch (message.method) {
     case "initialize": return write({ id: message.id, result: {} });
     case "account/read": return write({ id: message.id, result: { account: { type: "chatgpt", email: "codex@example.com" } } });
-    case "account/rateLimits/read": return write({ id: message.id, result: { rateLimits: { limitId: "codex", primary: limitHit ? { usedPercent: spent ? 100 : 10, windowDurationMins: 300, resetsAt: limitResetsAt } : null, secondary: null }, rateLimitsByLimitId: null, rateLimitResetCredits: limitHit ? { availableCount: 1, credits: null } : null } });
+    case "account/rateLimits/read": return write({ id: message.id, result: { rateLimits: { limitId: "codex", primary: limitsHit.size ? { usedPercent: spent ? 100 : 10, windowDurationMins: 300, resetsAt: limitResetsAt } : null, secondary: null }, rateLimitsByLimitId: null, rateLimitResetCredits: limitsHit.size ? { availableCount: 1, credits: null } : null } });
     case "account/rateLimitResetCredit/consume": {
       spent = false;
       return write({ id: message.id, result: { outcome: "reset" } });
@@ -197,9 +197,18 @@ const answer = (message) => {
         write({ method: "item/started", params: { threadId: params.threadId, turnId, item: call } });
         write({ method: "item/completed", params: { threadId: params.threadId, turnId, item: { ...call, status: "completed", success: true, contentItems: [] } } });
       }
-      const limit = task.includes("LIMIT-ONCE") && !limitHit;
-      if (limit) limitHit = spent = true;
-      if (task.includes("POST-ITEM") && (limit || !task.includes("LIMIT-ONCE"))) {
+      const limitName = /LIMIT-ONCE-[A-Z]+/.exec(task)?.[0];
+      const limit = limitName !== undefined && !limitsHit.has(limitName);
+      if (limit) {
+        limitsHit.add(limitName);
+        spent = true;
+        turnCalls.length = 0;
+      }
+      if (limit && limitName === "LIMIT-ONCE-IMAGE") {
+        const item = { type: "imageGeneration", id: "image-" + turnId, status: "completed", result: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" };
+        write({ method: "item/completed", params: { threadId: params.threadId, turnId, item } });
+      }
+      if (task.includes("POST-ITEM") && (limit || !limitName)) {
         const call = { type: "dynamicToolCall", id: "post-" + turnId, namespace: "openbot", tool: "messaging_post", arguments: {}, status: "inProgress" };
         write({ method: "item/started", params: { threadId: params.threadId, turnId, item: call } });
         write({ method: "item/completed", params: { threadId: params.threadId, turnId, item: { ...call, status: "completed", success: true, contentItems: [] } } });
@@ -478,7 +487,12 @@ try {
   const postedAtLimit = createRoutine(
     checker.id,
     "Posted, then hit the limit",
-    "Post the feed. RUN-STEP POST-ITEM LIMIT-ONCE NO-FINAL",
+    "Post the feed. RUN-STEP POST-ITEM LIMIT-ONCE-POST NO-FINAL",
+  );
+  const imageAtLimit = createRoutine(
+    checker.id,
+    "Image, then the limit, then quiet",
+    `Draw the feed. RUN-STEP LIMIT-ONCE-IMAGE NO-FINAL ${calls(noUpdate)}`,
   );
   const asked = createRoutine(
     checker.id,
@@ -1680,25 +1694,38 @@ try {
       [askedRun, askedQuietRun].every(({ run }) => run.status === "succeeded" && !run.error && run.quiet === undefined),
     { asked: askedRun.run, askedQuiet: askedQuietRun.run },
   );
-  const limitedRun = await runCauseEffect(
-    agents.runRoutineFromAutomation({ agentId: checker.id, routineId: postedAtLimit.id, payload: "" }),
-  );
-  await waitFor("the usage limit", () =>
-    agents.getRuntimeSnapshot().usageLimits?.some((limit) => limit.agentId === checker.id),
-  );
-  const limitedTurnId = mailbox.getDelivery(limitedRun.deliveryId ?? "")?.delivery.turnId;
-  await runCauseEffect(agents.resetProviderUsage("codex", DEFAULT_PROVIDER_ACCOUNT_ID));
-  const continuedRun = await settledRun("Posted, then hit the limit", limitedRun, 40_000);
-  const continuedText = fakeEntries().find(
-    (entry) => entry.method === "turn/start" && entry.turnId === continuedRun.delivery.turnId,
-  )?.text;
+  const runPastLimit = async (name: string, routineId: string) => {
+    const started = await runCauseEffect(
+      agents.runRoutineFromAutomation({ agentId: checker.id, routineId, payload: "" }),
+    );
+    await waitFor(`${name} usage limit`, () =>
+      agents.getRuntimeSnapshot().usageLimits?.some((limit) => limit.agentId === checker.id),
+    );
+    const held = mailbox.getDelivery(started.deliveryId ?? "");
+    await runCauseEffect(agents.resetProviderUsage("codex", DEFAULT_PROVIDER_ACCOUNT_ID));
+    const { run, delivery } = await settledRun(name, started, 40_000);
+    return {
+      run,
+      continued:
+        held?.resumeAfterUsageLimit !== undefined &&
+        !held.resumeAfterUsageLimit.previousTurnIds.includes(delivery.turnId ?? ""),
+      resultPosted: held?.resumeAfterUsageLimit?.resultPosted,
+    };
+  };
+  const postedPastLimit = await runPastLimit("Posted, then hit the limit", postedAtLimit.id);
   pass(
-    "A run that posted its result before a usage limit does not fail when its continued turn ends with no text",
-    continuedRun.delivery.turnId !== limitedTurnId &&
-      continuedText?.includes("LIMIT-ONCE") === true &&
-      continuedRun.run.status === "succeeded" &&
-      !continuedRun.run.error,
-    { run: continuedRun.run, limitedTurnId, turnId: continuedRun.delivery.turnId, continuedText },
+    "A run that posted its result before a usage limit keeps that with its message and does not fail when its continued turn ends with no text",
+    postedPastLimit.continued &&
+      postedPastLimit.resultPosted === true &&
+      postedPastLimit.run.status === "succeeded" &&
+      !postedPastLimit.run.error,
+    postedPastLimit,
+  );
+  const imagePastLimit = await runPastLimit("Image, then the limit, then quiet", imageAtLimit.id);
+  pass(
+    "A run that showed an image before a usage limit and then ends with routine_no_update is not marked as nothing new",
+    imagePastLimit.continued && imagePastLimit.run.status === "succeeded" && imagePastLimit.run.quiet === undefined,
+    imagePastLimit,
   );
   const awaitedRun = await automationRun("Waits for an event", awaitedQuiet.id);
   pass(

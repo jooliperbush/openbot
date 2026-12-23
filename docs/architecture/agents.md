@@ -96,7 +96,8 @@ The run history shows "Nothing new" for a run that ended quiet, and for a run th
 skipped. The host keeps this in the receipt `routine:quiet-run:<run ID>`, so it needs no migration, and
 lists it as `quiet` on the run. It is set only from the tool, the marker or the check script, never from
 missing text. It is not set when the run delivered a result with a tool, sent a message to a teammate, or
-still waits for an event or for work that it started. The Team API sends it in the admin run history to
+still waits for an event or for work that it started. A run that a usage limit stopped keeps with its
+message that it delivered a result (`resultPosted`), so its continued turn is judged with the earlier turns. The Team API sends it in the admin run history to
 a client with `routine-quiet-runs-v1`. A run from before this change, and a run that came with a server
 transfer, stays "Succeeded".
 

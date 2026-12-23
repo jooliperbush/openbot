@@ -161,6 +161,7 @@ export interface UsageLimitContinuation {
   workSteps: string;
   previousTurnIds: string[];
   recapSent?: true;
+  resultPosted?: true;
 }
 
 interface PlanContinuationMarker {
@@ -5497,7 +5498,13 @@ function validUsageLimitState(value: unknown): boolean {
   if (value === undefined) return true;
   if (!isRecord(value)) return false;
   const { previousTurnIds, workSteps, turnId } = value;
-  return Array.isArray(previousTurnIds) && previousTurnIds.every(isString) && isString(turnId) && isString(workSteps);
+  return (
+    Array.isArray(previousTurnIds) &&
+    previousTurnIds.every(isString) &&
+    isString(turnId) &&
+    isString(workSteps) &&
+    (value.resultPosted === undefined || value.resultPosted === true)
+  );
 }
 
 function isStoredDelivery(value: unknown): value is StoredDelivery {

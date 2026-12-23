@@ -2170,15 +2170,14 @@ export class TurnLifecycle {
     deliveries: readonly DeliveryContext[],
     messages: readonly ConversationMessage[],
   ): void {
-    const turnIds = turnIdsOfRequest(turnId, deliveries);
     if (
       this.#noUpdateTurns.has(turnId) ||
       this.#reportedFailures.has(turnId) ||
       !deliveries.every(
         ({ delivery, channelId }) => channelId === undefined && this.#hooks.startedRoutineRun(delivery.id),
       ) ||
-      messages.some((message) => message.turnId !== undefined && turnIds.has(message.turnId) && showsOutput(message)) ||
-      this.#runDeliveredOrWaits(agentId, threadId, turnIds)
+      messages.some((message) => message.turnId === turnId && showsOutput(message)) ||
+      this.#runDeliveredOrWaits(agentId, threadId, turnId, deliveries, messages)
     )
       return;
     logger.info("A routine run ended with no report after its steps.", { agentId, turnId, provider: source.provider });
@@ -2190,12 +2189,27 @@ export class TurnLifecycle {
     );
   }
 
-  #runDeliveredOrWaits(agentId: string, threadId: string, turnIds: ReadonlySet<string>): boolean {
+  #runDeliveredOrWaits(
+    agentId: string,
+    threadId: string,
+    turnId: string,
+    deliveries: readonly DeliveryContext[],
+    messages: readonly ConversationMessage[],
+  ): boolean {
     const taskId = this.#taskForThread(agentId, threadId);
+    const turnIds = turnIdsOfRequest(turnId, deliveries);
     return (
-      [...turnIds].some(
-        (id) => this.#resultPostedTurns.has(id) || this.#mailbox.sentFromTurn(agentId, id).length > 0,
+      this.#resultPostedTurns.has(turnId) ||
+      deliveries.some(({ resumeAfterUsageLimit }) => resumeAfterUsageLimit?.resultPosted === true) ||
+      messages.some(
+        (message) =>
+          message.author === "assistant" &&
+          message.turnId !== undefined &&
+          message.turnId !== turnId &&
+          turnIds.has(message.turnId) &&
+          showsOutput(message),
       ) ||
+      [...turnIds].some((id) => this.#mailbox.sentFromTurn(agentId, id).length > 0) ||
       this.#teammateWorksInBackground(agentId, taskId) ||
       this.#hooks.awaitsChannelResult(agentId, taskId, turnIds) ||
       this.#hooks.briefedTaskWorks(agentId, taskId, turnIds) ||
@@ -4572,7 +4586,7 @@ export class TurnLifecycle {
           this.#hooks.routineRunEndedQuiet?.(
             agentId,
             turnId,
-            !this.#runDeliveredOrWaits(agentId, threadId, turnIdsOfRequest(turnId, deliveries)),
+            !this.#runDeliveredOrWaits(agentId, threadId, turnId, deliveries, snapshot.messages),
           );
       }
       if (settles && running?.unprompted && deliveries.length === 0 && running.continues.length > 0)
@@ -5375,7 +5389,8 @@ export class TurnLifecycle {
       if (resume) {
         const ids = new Set(earlier?.previousTurnIds);
         for (const id of resume.previousTurnIds) ids.add(id);
-        continuation = { ...resume, previousTurnIds: [...ids] };
+        const resultPosted = earlier?.resultPosted === true || this.#resultPostedTurns.has(turnId);
+        continuation = { ...resume, previousTurnIds: [...ids], ...(resultPosted ? { resultPosted } : {}) };
         if (!finishedWork)
           continuation.workSteps = [earlier?.workSteps, resume.workSteps].filter(Boolean).join("\n\n").slice(-6000);
       }
