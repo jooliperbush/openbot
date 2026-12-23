@@ -955,7 +955,12 @@ const CUSTOM_AGENT_FLAVORS: Readonly<Partial<Record<string, AcpFlavor>>> = {
   },
   copilot: { ...CUSTOM_ACP_FLAVOR, openToolStallMs: 30 * 60_000 },
   devin: { ...CUSTOM_ACP_FLAVOR, compactsItself: true, turnStallMs: DEVIN_TURN_STALL_MS },
-  "kiro-cli": { ...CUSTOM_ACP_FLAVOR, mcpToolCallLimitMs: 120_000, modelConfigId: "model" },
+  "kiro-cli": {
+    ...CUSTOM_ACP_FLAVOR,
+    mcpToolCallLimitMs: 120_000,
+    modelConfigId: "model",
+    openToolStallMs: 30 * 60_000,
+  },
   opencode: { ...CUSTOM_ACP_FLAVOR, openCodeExecute: true },
 };
 
