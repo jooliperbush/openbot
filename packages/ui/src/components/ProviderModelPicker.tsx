@@ -143,11 +143,31 @@ const PICKER_ROW_HEIGHT = 30;
 const PICKER_MIN_HEIGHT = 226;
 const PICKER_MAX_HEIGHT = 520;
 
-function pickerSide(anchor: HTMLElement | undefined, longestList: number): PickerSide {
+function visibleSpan(container: HTMLElement | undefined): { top: number; bottom: number } {
+  const span = { top: 0, bottom: window.innerHeight };
+  let element: Element | null = container ?? null;
+  while (element instanceof HTMLElement) {
+    const { overflowY, position } = getComputedStyle(element);
+    if (overflowY !== "visible") {
+      const box = element.getBoundingClientRect();
+      span.top = Math.max(span.top, box.top);
+      span.bottom = Math.min(span.bottom, box.bottom);
+    }
+    element = position === "absolute" || position === "fixed" ? element.offsetParent : element.parentElement;
+  }
+  return span;
+}
+
+function pickerSide(
+  anchor: HTMLElement | undefined,
+  container: HTMLElement | undefined,
+  longestList: number,
+): PickerSide {
   if (!anchor) return "bottom";
   const { top, bottom } = anchor.getBoundingClientRect();
-  const above = top - PICKER_GUTTER - PICKER_WINDOW_MARGIN;
-  const below = window.innerHeight - bottom - PICKER_GUTTER - PICKER_WINDOW_MARGIN;
+  const span = visibleSpan(container);
+  const above = top - span.top - PICKER_GUTTER - PICKER_WINDOW_MARGIN;
+  const below = span.bottom - bottom - PICKER_GUTTER - PICKER_WINDOW_MARGIN;
   const listHeight = PICKER_FRAME_HEIGHT + longestList * PICKER_ROW_HEIGHT;
   const needed = Math.min(PICKER_MAX_HEIGHT, Math.max(PICKER_MIN_HEIGHT, listHeight));
   return below >= needed || below >= above ? "bottom" : "top";
@@ -563,7 +583,8 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
   function setPickerOpen(next: boolean): void {
     if (props.disabled) return;
     if (next) {
-      setSide(pickerSide(anchorRef(), untrack(longestList)));
+      const container = props.portalClass === undefined ? root : undefined;
+      setSide(pickerSide(anchorRef(), container, untrack(longestList)));
       setNow(Date.now());
       setOpenedKeys(untrack(() => railKeys().filter(entryUsable)));
       const key = activeKey();

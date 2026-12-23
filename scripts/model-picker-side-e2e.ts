@@ -5,6 +5,7 @@ import { type BrowserContext, chromium, type Page } from "playwright-core";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/model-picker-side-e2e");
 const NEW_AGENT = "setup-firstagentsetup--default";
+const PICKER = "conversation-providermodelpicker--pill";
 const OTHER_PICKERS = [
   { story: "conversation-header--default" },
   { story: "conversation-providermodelpicker--field" },
@@ -141,12 +142,15 @@ const SET_MODELS = `(({ story, claude, others, older }) => {
   const model = modelOptions.find((option) => option.provider === "claude").id;
   window.__STORYBOOK_ADDONS_CHANNEL__.emit("updateStoryArgs", {
     storyId: story,
-    updatedArgs: { modelOptions, value: { ...args.value, provider: "claude", model } },
+    updatedArgs:
+      typeof args.value === "string"
+        ? { modelOptions, provider: "claude", value: model }
+        : { modelOptions, value: { ...args.value, provider: "claude", model } },
   });
 })`;
 
-async function setModels(page: Page, counts: (typeof LISTS)[number]): Promise<void> {
-  await page.evaluate(`${SET_MODELS}(${JSON.stringify({ story: NEW_AGENT, ...counts })})`);
+async function setModels(page: Page, story: string, counts: (typeof LISTS)[number]): Promise<void> {
+  await page.evaluate(`${SET_MODELS}(${JSON.stringify({ story, ...counts })})`);
   await page.waitForFunction(() =>
     document.querySelector<HTMLElement>(".provider-model-trigger")?.title.startsWith("Claude"),
   );
@@ -155,7 +159,7 @@ async function setModels(page: Page, counts: (typeof LISTS)[number]): Promise<vo
 async function newAgentChecks(context: BrowserContext, counts: (typeof LISTS)[number]): Promise<void> {
   const page = await openStory(context, NEW_AGENT);
   try {
-    await setModels(page, counts);
+    await setModels(page, NEW_AGENT, counts);
     for (const size of WINDOWS) {
       await page.setViewportSize(size);
       await settled(page);
@@ -189,6 +193,31 @@ async function newAgentChecks(context: BrowserContext, counts: (typeof LISTS)[nu
   }
 }
 
+async function clippedPanelChecks(context: BrowserContext): Promise<void> {
+  const page = await openStory(context, PICKER);
+  try {
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await setModels(page, PICKER, { claude: 12, others: 2, older: 0 });
+    await page.addStyleTag({
+      content: "#storybook-root { position: fixed; inset: auto 0 0; height: 480px; overflow: clip; display: block; }",
+    });
+    await openPicker(page);
+    await page.screenshot({ path: join(OUT, "clipped-panel.png") });
+    const opened = await pickerState(page);
+    check(
+      "A panel that cuts off its content: the list opens inside the panel",
+      opened !== null && opened.top >= 1100 - 480 && opened.inWindow,
+      opened,
+    );
+    for (const target of TARGETS) {
+      await openPicker(page);
+      await clickTwice(page, "A panel that cuts off its content", target);
+    }
+  } finally {
+    await page.close();
+  }
+}
+
 async function otherPickerChecks(context: BrowserContext, story: string, reveal?: string): Promise<void> {
   const page = await openStory(context, story, reveal);
   try {
@@ -215,6 +244,7 @@ try {
   await (await openStory(context, NEW_AGENT)).close();
   const jobs = [
     ...LISTS.map((counts) => () => newAgentChecks(context, counts)),
+    () => clippedPanelChecks(context),
     ...OTHER_PICKERS.map(
       ({ story, reveal }) =>
         () =>
