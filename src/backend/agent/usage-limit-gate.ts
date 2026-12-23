@@ -293,9 +293,8 @@ export class UsageLimitGate {
 
   failureReason(limit: UsageLimitKey, agentId: string): string | null {
     const key = limitKey(limit.provider, limit.accountId, limit.model);
-    for (const reason of [this.#limits.get(key)?.reason, this.#failures.get(key)?.reason])
-      if (reason?.agentId === agentId) return reason.text;
-    return null;
+    const reason = (this.#limits.get(key) ?? this.#failures.get(key))?.reason;
+    return reason?.agentId === agentId ? reason.text : null;
   }
 
   isBackupWait(limit: UsageLimitKey): boolean {
