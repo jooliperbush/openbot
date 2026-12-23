@@ -1,0 +1,268 @@
+import assert from "node:assert/strict";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import {
+  CLIENT_BROWSER_CAPABILITY,
+  CLIENT_BROWSER_ROUTES,
+  type ClientBrowserCommand,
+} from "@openbot/contracts/team-protocol/client-browser-v1";
+import { chromium, type Worker } from "playwright-core";
+import { decodeAsks } from "../apps/browser-extension/src/client-browser-messages";
+
+const NAME = "browser-extension-select-e2e";
+const OUT = resolve(import.meta.dirname, `../.openbot-build/${NAME}`);
+const EXTENSION = resolve(OUT, "extension");
+const SOURCE = resolve(import.meta.dirname, "../apps/browser-extension/src");
+const run = crypto.randomUUID().slice(0, 6);
+rmSync(OUT, { recursive: true, force: true });
+mkdirSync(EXTENSION, { recursive: true });
+
+const entry = resolve(OUT, "entry.ts");
+writeFileSync(
+  entry,
+  `import { runCommand } from ${JSON.stringify(resolve(SOURCE, "client-browser-executor.ts"))};
+import { startClientBrowser } from ${JSON.stringify(resolve(SOURCE, "client-browser-worker.ts"))};
+startClientBrowser({
+  panelOpen: () => true,
+  panelWindows: () => [],
+  ensureOffscreen: async () => undefined,
+  closeOffscreenIfIdle: async () => undefined,
+});
+const asks = [];
+Object.assign(globalThis, {
+  asks,
+  run: (command) =>
+    runCommand(command, {
+      groupId: null,
+      allow: async (kind, url, detail) => { asks.push({ kind, url, detail, action: command.kind }); },
+      addToGroup: async () => undefined,
+      watchDownloads: async (_url, _allowed, action) => ({ value: await action(), downloads: [] }),
+      labels: { working: "Select test", takeOver: "Take over", userControl: "You control this page", done: "Done" },
+    }),
+});
+`,
+);
+const define = { "import.meta.env": "{}" };
+const built = await Bun.build({
+  entrypoints: [entry],
+  outdir: EXTENSION,
+  naming: "background.js",
+  target: "browser",
+  define,
+});
+assert.ok(built.success, built.logs.map(String).join("\n"));
+const linkEntry = resolve(OUT, "link.ts");
+writeFileSync(
+  linkEntry,
+  `import { createClientBrowserLink } from ${JSON.stringify(resolve(SOURCE, "client-browser-link.ts"))};
+createClientBrowserLink({
+  capabilities: [${JSON.stringify(CLIENT_BROWSER_CAPABILITY)}],
+  request: async (_method, route, _decode, body) => {
+    const posted = document.createElement("pre");
+    posted.textContent = JSON.stringify({ route, body });
+    document.body.append(posted);
+  },
+});
+`,
+);
+const linkBuilt = await Bun.build({
+  entrypoints: [linkEntry],
+  outdir: EXTENSION,
+  naming: "link.js",
+  target: "browser",
+  define,
+  conditions: ["browser"],
+});
+assert.ok(linkBuilt.success, linkBuilt.logs.map(String).join("\n"));
+writeFileSync(resolve(EXTENSION, "link.html"), '<!doctype html><script type="module" src="link.js"></script>');
+writeFileSync(
+  resolve(EXTENSION, "manifest.json"),
+  JSON.stringify({
+    manifest_version: 3,
+    name: "OpenBot select test",
+    version: "1.0.0",
+    permissions: ["debugger", "tabs", "tabGroups", "storage", "downloads", "notifications"],
+    action: {},
+    background: { service_worker: "background.js", type: "module" },
+  }),
+);
+
+const html = (body: string) =>
+  new Response(`<!doctype html><meta charset="utf-8">${body}`, { headers: { "content-type": "text/html" } });
+const framed = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch: () =>
+    html(
+      `<label>Shipping <select id="shipping"><option value="">Choose</option><option value="fast">Express</option></select></label>`,
+    ),
+});
+const framedOrigin = `http://localhost:${framed.port}`;
+const top = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch: (request) =>
+    new URL(request.url).pathname === "/next"
+      ? html(`<title>Next ${run}</title><p>Next page</p>`)
+      : html(`<title>Form ${run}</title>
+<script>
+  window.seen = [];
+  addEventListener("input", (event) => seen.push("input:" + event.target.id + ":" + event.target.value));
+  addEventListener("change", (event) => seen.push("change:" + event.target.id + ":" + event.target.value));
+</script>
+<label for="company">Company</label>
+<select id="company"><option value="">Select…</option><option value="empresario-ia">Empresário IA (empresario-ia)</option><option value="outra">Outra</option></select>
+<select id="tags" aria-label="Tags" multiple><option selected>Red</option><option>Green</option><option>Blue</option></select>
+<select id="twins" aria-label="Twins"><option>None</option><option value="a">Same</option><option value="b">Same</option><option value="c" disabled>Closed</option><optgroup label="Off" disabled><option value="d">Grouped</option></optgroup></select>
+<select id="off" aria-label="Off" disabled><option>One</option><option>Two</option></select>
+<select id="menu" aria-label="Menu" onchange="this.selectedIndex = 0"><option>Add…</option><option>Page</option></select>
+<select id="month" aria-label="Month" autocomplete="cc-exp-month"><option>01</option><option>02</option></select>
+<select id="long" aria-label="Long">${Array.from({ length: 45 }, (_, index) => `<option>Item ${index + 1}</option>`).join("")}</select>
+<select id="go" aria-label="Go" onchange="location.href = this.value"><option value="">Stay</option><option value="/next">Next page</option></select>
+<button type="button">Plain button</button>
+<iframe src="${framedOrigin}/" style="width:400px;height:80px"></iframe>`),
+});
+const topUrl = `http://127.0.0.1:${top.port}/`;
+
+const profile = resolve(tmpdir(), `${NAME}-${run}`);
+const context = await chromium.launchPersistentContext(profile, {
+  channel: "chromium",
+  headless: true,
+  args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`, "--site-per-process"],
+});
+const report: {
+  posted?: unknown;
+  run: string;
+  snapshot: string;
+  steps: Record<string, string>;
+  asks: unknown;
+  passed: boolean;
+} = {
+  run,
+  snapshot: "",
+  steps: {},
+  asks: [],
+  passed: false,
+};
+try {
+  const worker: Worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+  const page = await context.newPage();
+  await page.goto(topUrl);
+  await page.frameLocator("iframe").getByText("Shipping").waitFor();
+  const tabId = await worker.evaluate<unknown>(
+    `chrome.tabs.query({ url: ${JSON.stringify(topUrl)} }).then(([tab]) => String(tab?.id))`,
+  );
+  assert.ok(isString(tabId));
+  const command = async (name: string, value: ClientBrowserCommand): Promise<string> => {
+    const answer = await worker.evaluate<unknown>(
+      `globalThis.run(${JSON.stringify(value)}).catch((error) => ({ text: "Error: " + error.message }))`,
+    );
+    assert.ok(isDynamicRecord(answer) && isString(answer.text), `${name} gave no text.`);
+    report.steps[name] = answer.text;
+    return answer.text;
+  };
+  const select = (name: string, css: string, ...values: string[]) =>
+    command(name, { kind: "select", tabId, target: { css }, values });
+  const valuesOf = (css: string) =>
+    page
+      .locator(css)
+      .evaluate((element) =>
+        element instanceof HTMLSelectElement ? [...element.selectedOptions].map((option) => option.value) : [],
+      );
+  const takeSeen = () => page.evaluate<unknown>("window.seen.splice(0)");
+
+  const linkPage = await context.newPage();
+  await linkPage.goto(`chrome-extension://${new URL(worker.url()).host}/link.html`);
+  await linkPage.locator("pre").waitFor({ timeout: 10_000 });
+  const posted = await linkPage.evaluate<unknown>('JSON.parse(document.querySelector("pre").textContent)');
+  report.posted = posted;
+  assert.ok(isDynamicRecord(posted) && posted.route === CLIENT_BROWSER_ROUTES.presence && isDynamicRecord(posted.body));
+  assert.deepEqual(posted.body.commands, ["select"], "The extension announces the select command to the server.");
+  await linkPage.close();
+
+  const snapshot = await command("snapshot", { kind: "snapshot", tabId });
+  report.snapshot = snapshot;
+  const companyRef =
+    /\[(e\d+)\] select "Company" value="Select…" options: "Select…", "Empresário IA \(empresario-ia\)", "Outra"/.exec(
+      snapshot,
+    )?.[1];
+  assert.ok(companyRef, "The snapshot names the dropdown by its label and lists its options.");
+  assert.match(snapshot, /select "Long".*"Item 30", 15 more/, "A long dropdown lists 30 options and the number left.");
+  assert.doesNotMatch(snapshot, /select "Month".*options:/, "A payment dropdown lists no options.");
+  assert.doesNotMatch(snapshot, /select "Twins".*(?:Closed|Grouped)/, "A disabled option is not listed.");
+  const shippingRef = /\[(e\d+)\] select "Shipping/.exec(snapshot)?.[1];
+  assert.ok(shippingRef, "The snapshot gives a ref for the dropdown in the cross-origin frame.");
+
+  const label = "Empresário IA (empresario-ia)";
+  await command("chosen by label", { kind: "select", tabId, target: { ref: companyRef }, values: [label] });
+  assert.deepEqual(await valuesOf("#company"), ["empresario-ia"]);
+  assert.deepEqual(await takeSeen(), ["input:company:empresario-ia", "change:company:empresario-ia"]);
+  assert.match(await select("already selected", "#company", "empresario-ia"), /was already selected/);
+  assert.deepEqual(await takeSeen(), [], "An option that is already selected sends no event.");
+  await command("chosen by value", { kind: "select", tabId, target: { text: "Outra" }, values: ["outra"] });
+  assert.deepEqual(await valuesOf("#company"), ["outra"]);
+  await select("chosen through the option element", "#company option[value='empresario-ia']", "empresario-ia");
+  assert.deepEqual(await valuesOf("#company"), ["empresario-ia"]);
+  await select("chosen empty value", "#company", "");
+  assert.deepEqual(await valuesOf("#company"), [""]);
+
+  await select("multiple", "#tags", "Green", "Blue");
+  assert.deepEqual(await valuesOf("#tags"), ["Green", "Blue"]);
+
+  await takeSeen();
+  assert.match(await select("missing", "#company", "Nobody"), /^Error: .*no option "Nobody".*"Outra"/);
+  assert.match(await select("ambiguous", "#twins", "Same"), /^Error: .*option values: "a", "b"/);
+  assert.match(await select("disabled option", "#twins", "Closed"), /^Error: .*is disabled/);
+  assert.match(await select("disabled group", "#twins", "Grouped"), /^Error: .*is disabled/);
+  assert.match(await select("disabled dropdown", "#off", "Two"), /^Error: The dropdown is disabled/);
+  assert.match(await select("two values", "#company", "outra", ""), /^Error: .*only one option/);
+  assert.match(await select("not a dropdown", "button", "Two"), /^Error: .*not a select element/);
+  assert.deepEqual(await takeSeen(), [], "A refused choice sends no event.");
+  assert.deepEqual(await valuesOf("#company"), [""], "A refused choice does not change the dropdown.");
+  assert.match(
+    await select("reset by the page", "#menu", "Page"),
+    /the page changed the dropdown. It now shows "Add…"/,
+  );
+
+  const background = await context.newPage();
+  await command("frame in a background tab", {
+    kind: "select",
+    tabId,
+    target: { ref: shippingRef },
+    values: ["Express"],
+  });
+  const frame = page.frames().find((entry) => entry.url().startsWith(framedOrigin));
+  assert.equal(await frame?.locator("#shipping").inputValue(), "fast", "The choice reached the cross-origin frame.");
+  await background.close();
+
+  await select("payment", "#month", "02");
+  assert.deepEqual(await valuesOf("#month"), ["02"]);
+  const asks = await worker.evaluate<unknown>("globalThis.asks");
+  report.asks = asks;
+  assert.ok(Array.isArray(asks));
+  const selectAsks = asks.filter((ask) => isDynamicRecord(ask) && ask.action === "select");
+  assert.equal(
+    selectAsks.filter((ask) => ask.kind === "payment").length,
+    1,
+    "Only the card month asks the payment approval.",
+  );
+  assert.ok(
+    selectAsks.some((ask) => ask.kind === "site" && String(ask.url).startsWith(framedOrigin)),
+    "A choice in the cross-origin frame asks the site approval for that origin.",
+  );
+  const cards = selectAsks.map((ask, index) => ({ ...ask, id: String(index), agentName: "Ada", site: topUrl }));
+  assert.equal(decodeAsks(cards).length, cards.length, "The side panel shows a card for each select approval.");
+
+  assert.match(await select("navigates", "#go", "Next page"), /Selected "Next page"\..*The tab is now at .*\/next\./);
+  assert.equal(await page.title(), `Next ${run}`);
+  report.passed = true;
+} finally {
+  writeFileSync(resolve(OUT, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+  await context.close();
+  framed.stop(true);
+  top.stop(true);
+  rmSync(profile, { recursive: true, force: true });
+}
+process.stdout.write(`${NAME}: passed. Report: ${resolve(OUT, "report.json")}\n`);
