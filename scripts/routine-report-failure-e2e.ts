@@ -197,6 +197,8 @@ const answer = (message) => {
         write({ method: "item/started", params: { threadId: params.threadId, turnId, item: call } });
         write({ method: "item/completed", params: { threadId: params.threadId, turnId, item: { ...call, status: "completed", success: true, contentItems: [] } } });
       }
+      if (task.includes("WRITE-PLAN"))
+        write({ method: "turn/plan/updated", params: { threadId: params.threadId, turnId, explanation: null, plan: [{ step: "Check the feed", status: "completed" }] } });
       const limitName = /LIMIT-ONCE-[A-Z]+/.exec(task)?.[0];
       const limit = limitName !== undefined && !limitsHit.has(limitName);
       if (limit) {
@@ -477,6 +479,7 @@ try {
   };
   const noReport = createRoutine(checker.id, "No report", "Check the feed. RUN-STEP NO-FINAL");
   const noReportInChat = createRoutine(checker.id, "No report in chat", "Check the feed. RUN-STEP NO-FINAL", "chat");
+  const planNoReport = createRoutine(checker.id, "Plan, no report", "Check the feed. WRITE-PLAN RUN-STEP NO-FINAL");
   const posted = createRoutine(checker.id, "Posted report", "Post the feed. RUN-STEP POST-ITEM NO-FINAL");
   const postedCode = createRoutine(checker.id, "Posted report in code", "Post the feed. RUN-STEP POST-CODE NO-FINAL");
   const postedQuiet = createRoutine(
@@ -1094,6 +1097,7 @@ try {
   for (const [name, routine] of [
     ["No report", noReport],
     ["No report in chat", noReportInChat],
+    ["Plan, no report", planNoReport],
   ] as const) {
     const { run, delivery } = await automationRun(name, routine.id);
     const cards = (await runCauseEffect(agents.readConversation(checker.id))).messages.flatMap(

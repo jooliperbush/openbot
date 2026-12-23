@@ -1932,7 +1932,7 @@ export class TurnLifecycle {
     const { messages } = snapshot;
     if (messages.some((message) => message.turnId === turnId && isAgentAnswer(message))) return false;
     if (this.#failChannelTurnAfterSteps(agentId, turnId, source, deliveries, messages, running)) return true;
-    if (messages.some((message) => message.id === `${turnId}:plan`)) return false;
+    if (!routineRunTurn(deliveries) && messages.some((message) => message.id === `${turnId}:plan`)) return false;
     if (
       this.#conversation.channelForThread(snapshot.threadId) === null &&
       deliveries.every(({ channelId }) => channelId === undefined) &&
@@ -2231,7 +2231,7 @@ export class TurnLifecycle {
       !deliveries.every(
         ({ delivery, channelId }) => channelId === undefined && this.#hooks.startedRoutineRun(delivery.id),
       ) ||
-      messages.some((message) => message.turnId === turnId && showsOutput(message)) ||
+      messages.some((message) => message.turnId === turnId && showsResult(message)) ||
       this.#runDeliveredOrWaits(agentId, threadId, turnId, deliveries, messages)
     )
       return;
@@ -2262,7 +2262,7 @@ export class TurnLifecycle {
           message.turnId !== undefined &&
           message.turnId !== turnId &&
           turnIds.has(message.turnId) &&
-          showsOutput(message),
+          showsResult(message),
       ) ||
       [...turnIds].some((id) => this.#mailbox.sentFromTurn(agentId, id).length > 0) ||
       this.#teammateWorksInBackground(agentId, taskId) ||
@@ -6562,6 +6562,14 @@ function hasText(item: { text?: unknown }): boolean {
 
 function replaysStartedResult({ delivery, restartedResult, restartedTurnId }: DeliveryContext): boolean {
   return restartedResult === true && restartedTurnId !== undefined && answeredRequestId(delivery) !== null;
+}
+
+function showsResult(message: ConversationMessage): boolean {
+  return (
+    message.itemType !== CONVERSATION_PLAN_ITEM_TYPE &&
+    message.itemType !== CONVERSATION_SUBAGENTS_ITEM_TYPE &&
+    showsOutput(message)
+  );
 }
 
 function showsOutput(message: ConversationMessage): boolean {
