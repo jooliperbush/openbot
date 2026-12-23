@@ -30,6 +30,7 @@ export interface AttentionQueueState {
   data: AttentionQueueSnapshot | undefined;
   error: Error | null;
   isPending: boolean;
+  isFetching: boolean;
   refetch: () => void;
 }
 
@@ -63,6 +64,7 @@ export function useAttentionQueue(serverId: string): AttentionQueueState {
     data: query.data,
     error: query.error,
     isPending: enabled && query.isPending,
+    isFetching: query.isFetching,
     refetch: useCallback(() => void refetch(), [refetch]),
   };
 }
