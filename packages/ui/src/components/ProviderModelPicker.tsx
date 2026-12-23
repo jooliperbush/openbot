@@ -134,6 +134,25 @@ const RAIL_TOOLTIP = {
 
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
+type PickerSide = "bottom" | "top";
+
+const PICKER_GUTTER = 8;
+const PICKER_WINDOW_MARGIN = 8;
+const PICKER_FRAME_HEIGHT = 146;
+const PICKER_ROW_HEIGHT = 30;
+const PICKER_MIN_HEIGHT = 226;
+const PICKER_MAX_HEIGHT = 520;
+
+function pickerSide(anchor: HTMLElement | undefined, longestList: number): PickerSide {
+  if (!anchor) return "bottom";
+  const { top, bottom } = anchor.getBoundingClientRect();
+  const above = top - PICKER_GUTTER - PICKER_WINDOW_MARGIN;
+  const below = window.innerHeight - bottom - PICKER_GUTTER - PICKER_WINDOW_MARGIN;
+  const listHeight = PICKER_FRAME_HEIGHT + longestList * PICKER_ROW_HEIGHT;
+  const needed = Math.min(PICKER_MAX_HEIGHT, Math.max(PICKER_MIN_HEIGHT, listHeight));
+  return below >= needed || below >= above ? "bottom" : "top";
+}
+
 function resetTime(window: AccountUsageWindow | undefined): number {
   return window?.resetsAt ?? Number.POSITIVE_INFINITY;
 }
@@ -170,6 +189,7 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
   const text = useText();
   const { t, format } = text;
   const [open, setOpen] = createSignal(false);
+  const [side, setSide] = createSignal<PickerSide>("bottom");
   const [search, setSearch] = createSignal("");
   let trigger: HTMLButtonElement | undefined;
   let menuAnchor: HTMLDivElement | undefined;
@@ -530,9 +550,20 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
     { key: RailKey; effort: AgentReasoningEffort } | { key: RailKey; variant: string }
   >();
 
+  const longestList = () =>
+    Math.max(
+      0,
+      ...visibleKeys().map(
+        (key) =>
+          pickerModels(entryModelOptions(key), props.customProviders).filter((model) => model.listing !== "older")
+            .length,
+      ),
+    );
+
   function setPickerOpen(next: boolean): void {
     if (props.disabled) return;
     if (next) {
+      setSide(pickerSide(anchorRef(), untrack(longestList)));
       setNow(Date.now());
       setOpenedKeys(untrack(() => railKeys().filter(entryUsable)));
       const key = activeKey();
@@ -666,6 +697,7 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
         ref={(element) => (popover = element)}
         class={cx("provider-model-popover", props.portalClass)}
         aria-hidden={open() ? undefined : "true"}
+        data-side={side()}
         data-kb-top-layer={props.portalClass === undefined ? undefined : ""}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
@@ -702,8 +734,9 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
       <Popover.Root
         open={open()}
         onOpenChange={setPickerOpen}
-        placement="bottom-end"
-        gutter={8}
+        placement={`${side()}-end`}
+        flip={false}
+        gutter={PICKER_GUTTER}
         sameWidth={field()}
         anchorRef={anchorRef}
       >
