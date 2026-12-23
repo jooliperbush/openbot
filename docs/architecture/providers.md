@@ -2466,6 +2466,10 @@ Two holds move an agent:
   hold also ends when a turn on the model completes. A restart clears the holds, so the first drain
   after it goes back. The return is marked `cause: "provider-error"`, so the notes read
   `model-switch:provider-error` and `model-switch:provider-error-ended`.
+- A rate limit while each backup is held waits on a usage-limit hold with the `backupWait` mark. The
+  switch away from it has the same two notes and shows the provider's error in the toast. Its return is
+  marked `cause: "backup-wait"`: the agent goes back with the same proof as after a usage limit, because
+  the provider can also use a rate limit error for a spent quota.
 
 An agent on a lower backup also goes back up the order (#36171). When its own model is still held, its
 current backup works, a message waits and no turn runs, `#higherBackupMove` moves it to the first higher

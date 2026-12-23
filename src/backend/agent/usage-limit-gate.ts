@@ -11,6 +11,12 @@ import { agentProviderAccount as accountOf, providerForAgent } from "./thread-it
 
 export const USAGE_LIMIT_METHOD = "openbot/usageLimit";
 
+export const BACKUP_WAIT_RETURN_CAUSE = "backup-wait";
+
+export function returnsAfterProviderError(cause: string | undefined): boolean {
+  return cause === "provider-error" || cause === BACKUP_WAIT_RETURN_CAUSE;
+}
+
 const USAGE_LIMIT_RECHECK_MS = 15 * 60_000;
 
 const BLIND_RECHECK_MAX_MS = 60 * 60_000;
@@ -287,7 +293,7 @@ export class UsageLimitGate {
 
   failureReason(limit: UsageLimitKey, agentId: string): string | null {
     const key = limitKey(limit.provider, limit.accountId, limit.model);
-    for (const reason of [this.#failures.get(key)?.reason, this.#limits.get(key)?.reason])
+    for (const reason of [this.#limits.get(key)?.reason, this.#failures.get(key)?.reason])
       if (reason?.agentId === agentId) return reason.text;
     return null;
   }

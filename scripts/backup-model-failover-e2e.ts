@@ -453,6 +453,12 @@ function execute(thread, params, reply) {
       write({ method: "error", params: { threadId: thread.id, turnId: turn.id, error, willRetry: true } });
       if (current.includes("capacity-wait")) return;
     }
+    if (current.includes("codex-rate-limit")) {
+      const error = { message: "exceeded retry limit, last status: 429 Too Many Requests" };
+      turn.error = error;
+      notify("error", { turnId, willRetry: false, error });
+      return finish("failed");
+    }
     if (limited) {
       const error = current.includes("usage-spent")
         ? { message: "Your credit balance is too low to continue.", codexErrorInfo: "usageLimitExceeded" }
@@ -1602,7 +1608,7 @@ try {
     const agent = agentOf(waiter.id);
     assert.equal(agent.model, BACKUP, "The agent is on its backup model.");
     assert.equal(agent.usageLimitReturn?.model, PRIMARY, "The agent keeps its own model to go back to.");
-    assert.equal(agent.usageLimitReturn?.cause, "provider-error", "The return names the provider error.");
+    assert.equal(agent.usageLimitReturn?.cause, "backup-wait", "The return names the wait for the backup.");
     const notes = await markers(waiter.id, MODEL_SWITCH_ITEM_TYPES["provider-error"]);
     assert.deepEqual(notes, [switchedForError()], "The note names a provider error, not a usage limit.");
     assert.deepEqual(await markers(waiter.id, MODEL_SWITCH_ITEM_TYPES["usage-limit"]), []);
@@ -2833,6 +2839,58 @@ try {
       }
     },
   );
+
+  await check("a rate limit that waited for a held backup goes back only when the usage window has room", async () => {
+    await restart();
+    writeFileSync(usageWindowFile, String(Math.floor(Date.now() / 1000) + 5 * 60 * 60));
+    const agent = await createCodex("Rate window", {
+      automatic: true,
+      order: [{ provider: "claude", model: PRIMARY }],
+    });
+    const holder = await withBackup("Windowholder");
+    startClockControl();
+    try {
+      failing([PRIMARY]);
+      const held = await send(holder.id, "work");
+      assert.equal(held.status, "completed", `The message completes: ${held.error}`);
+      failing([]);
+      const since = events.length;
+      await runCauseEffect(service.sendMessage({ agentId: agent.id, text: "codex-rate-limit case:rate-window" }));
+      await waitFor("the rate limit to hold the message", () =>
+        service.getRuntimeSnapshot().usageLimits?.some((limit) => limit.agentId === agent.id),
+      );
+      await advanceClockUntil(
+        "the agent to move when the backup hold ends",
+        () => agentOf(agent.id).provider === "claude",
+        20 * 60_000,
+      );
+      const moved = await markers(agent.id, MODEL_SWITCH_ITEM_TYPES["provider-error"]);
+      assert.equal(moved.length, 1, "The switch note names a provider error.");
+      const switchErrors = switchErrorsFor(agent.id, since);
+      assert.ok(
+        switchErrors.length === 1 &&
+          switchErrors[0]?.type === "model-switch-error" &&
+          switchErrors[0].reason.includes("429 Too Many Requests"),
+        `The toast has the text of the rate limit: ${JSON.stringify(switchErrors)}`,
+      );
+      const fullUntil = Date.now() + 60 * 60_000;
+      await advanceClockUntil("one hour with a full window", () => Date.now() >= fullUntil, 61 * 60_000);
+      assert.equal(agentOf(agent.id).provider, "claude", "The agent stays on its backup while the window is full.");
+      writeFileSync(usageWindowFile, "1");
+      await advanceClockUntil(
+        "the agent to go back when the window has room",
+        () => agentOf(agent.id).provider === "codex",
+        6 * 60 * 60_000,
+      );
+      const back = await markers(agent.id, MODEL_SWITCH_ITEM_TYPES["provider-error-ended"]);
+      assert.deepEqual(back, [sourceText("status.agent.modelReturnedAfterError", { model: ownCodex() })]);
+      return { moved, back, switchErrors };
+    } finally {
+      stopClockControl();
+      failing([]);
+      writeFileSync(usageWindowFile, "");
+    }
+  });
 
   await check("a free usage reading brings the agent back and says that the limit ended", async () => {
     await restart();

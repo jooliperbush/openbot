@@ -425,7 +425,9 @@ import {
 } from "./agent/turn-lifecycle";
 import { sideSessionUsageObserver, workflowUsageObserver } from "./agent/usage-collection";
 import {
+  BACKUP_WAIT_RETURN_CAUSE,
   type HigherBackupCheck,
+  returnsAfterProviderError,
   runAccountOf,
   toUsageReadFailed,
   UsageLimitGate,
@@ -5534,11 +5536,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const leavesBackupWait =
       !failingOver && previousChoice !== undefined && this.#usageLimits.isBackupWait(usageLimitOf(previousChoice));
     const providerErrorSwitch =
-      leavesBackupWait ||
-      (failingOver &&
-        (spentBalance ||
-          unlicensed ||
-          !(previousChoice !== undefined && this.#usageLimits.isUsageLimitFailure(usageLimitOf(previousChoice)))));
+      failingOver &&
+      (spentBalance ||
+        unlicensed ||
+        !(previousChoice !== undefined && this.#usageLimits.isUsageLimitFailure(usageLimitOf(previousChoice))));
     const keptReturn =
       previous?.usageLimitReturn?.cause === MODEL_REMOVED_RETURN_CAUSE &&
       !this.#modelChoiceReady(previous.usageLimitReturn)
@@ -5553,6 +5554,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
                 ...previousChoice,
                 reasoningEffort: previous.reasoningEffort,
                 ...(providerErrorSwitch ? { cause: "provider-error" as const } : {}),
+                ...(leavesBackupWait ? { cause: BACKUP_WAIT_RETURN_CAUSE } : {}),
                 ...(previous.fastMode ? { fastMode: true } : {}),
                 ...(previous.fastMode && previous.ultrafast ? { ultrafast: true } : {}),
               }))
@@ -5588,12 +5590,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.#appendModelSwitchMarker(
         agent,
         leaving
-          ? providerErrorSwitch
+          ? providerErrorSwitch || leavesBackupWait
             ? "provider-error"
             : "usage-limit"
           : isHigherBackupMove(move)
             ? HIGHER_BACKUP_NOTES[move]
-            : previous?.usageLimitReturn?.cause === "provider-error"
+            : returnsAfterProviderError(previous?.usageLimitReturn?.cause)
               ? "provider-error-ended"
               : previous?.usageLimitReturn?.cause === MODEL_REMOVED_RETURN_CAUSE
                 ? "model-listed-again"
