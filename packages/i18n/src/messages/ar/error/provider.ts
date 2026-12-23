@@ -301,6 +301,8 @@ export const messages = {
     "تعذّر على OpenCode قراءة تفكير هذا النموذج بهذا المستوى من الجهد. اختر جهدًا أقل أو نموذجًا آخر، ثم أرسل رسالتك مرة أخرى.",
   "error.provider.opencodeModelNotServed":
     "لا يوفّر مزوّد النموذج هذا النموذج لحسابك الآن. اختر نموذجًا آخر، ثم أرسل رسالتك مرة أخرى.",
+  "error.provider.opencodeToolFormatRefused":
+    "لا يستطيع هذا النموذج قراءة تنسيق الإدخال لأداة من أحد تطبيقاتك، لذلك لم يُجب هذا الوكيل. اختر نموذجًا آخر، أو أوقف تطبيقًا واحدًا في كل مرة في المتجر، التطبيقات، ثم أرسل رسالتك مرة أخرى. قد تأتي الأداة أيضًا من خادم MCP في إعدادات OpenCode الخاصة بك.",
   "error.provider.opencodeSafetyBlocked":
     "حظر مزوّد النموذج هذه الرسالة بسبب قواعد الأمان الخاصة به. أرسل طلبك مرة أخرى بكلمات مختلفة. إذا حظر رسائلك التالية أيضًا، فابدأ محادثة جديدة أو اختر نموذجًا آخر.",
   "error.provider.opencodeNetwork":
@@ -342,6 +344,8 @@ export const messages = {
   "error.provider.acpRefusedNoReason": "توقف {provider} بدون إجابة. أرسل الرسالة مرة أخرى.",
   "error.provider.channelNoAnswer":
     "أنهى {provider} الدور بدون إجابة. في القناة، انقر على «متابعة» لتشغيل المهمة مرة أخرى، أو على «إعادة الإسناد» لإعطائها لعضو آخر.",
+  "error.provider.channelStepsWithoutAnswer":
+    "نفّذ {provider} بعض الخطوات لكنه لم يُجب. قد يؤدي النقر على «متابعة» إلى تكرار هذه الخطوات.",
   "error.provider.acpProcessStopped": "توقف {provider} قبل أن يجيب. أرسل الرسالة مرة أخرى.",
   "error.provider.acpProcessStoppedWithOutput": "توقف {provider} قبل أن يجيب. أرسل الرسالة مرة أخرى. كتب: {detail}",
   "error.provider.lowMemoryStopped":
@@ -677,6 +681,18 @@ export const messages = {
   "error.provider.accountInUse": "يعمل وكيل على هذا الحساب. أعد المحاولة عندما يتوقف الوكيل.",
   "error.provider.accountsReadOnly": "تتعذّر قراءة حسابات المزوّد المحفوظة. حدّث OpenBot قبل تغييرها.",
   "error.provider.accountSignedOut": "تم تسجيل الخروج من حساب {provider} هذا. سجّل الدخول مرة أخرى.",
+  "error.provider.poolSignedOut": "تم تسجيل الخروج من الحساب 1 في {provider}. {reason}",
+  "error.provider.poolSignedOutNamed": "تم تسجيل الخروج من حساب {provider} «{account}». {reason}",
+  "error.provider.poolLeftOut":
+    "كل الحسابات الأخرى مستبعدة من المجموعة. سجّل الدخول مرة أخرى أو أعد حسابًا إلى المجموعة في إعدادات الخادم > المزوّدون.",
+  "error.provider.poolLimited":
+    "بلغت كل الحسابات الأخرى حد الاستخدام. سجّل الدخول مرة أخرى في إعدادات الخادم > المزوّدون، أو أعد إرسال الرسالة بعد إعادة ضبط أحد الحدود.",
+  "error.provider.poolLimitedUntil":
+    "بلغت كل الحسابات الأخرى حد الاستخدام. سجّل الدخول مرة أخرى في إعدادات الخادم > المزوّدون، أو أعد إرسال الرسالة بعد {time}.",
+  "error.provider.poolLeftOutOrLimited":
+    "الحسابات الأخرى مستبعدة من المجموعة أو بلغت حد الاستخدام. سجّل الدخول مرة أخرى أو أعد حسابًا إلى المجموعة في إعدادات الخادم > المزوّدون.",
+  "error.provider.poolNoneReady":
+    "لا يوجد حساب آخر جاهز في المجموعة. سجّل الدخول مرة أخرى أو تحقق من الحسابات في إعدادات الخادم > المزوّدون.",
   "error.provider.sessionSettingUnavailable": "هذا الإعداد غير متاح في جلسة المزوّد الحالية.",
   "error.provider.sessionSettingInvalid": "هذه القيمة غير متاحة لهذا الإعداد.",
   "error.provider.sessionSettingsBusy": "انتظر حتى ينتهي الدور الحالي قبل تغيير إعداد الجلسة.",

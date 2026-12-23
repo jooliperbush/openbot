@@ -322,6 +322,8 @@ export const messages = {
     "OpenCode kon de redenering van dit model bij dit denkniveau niet lezen. Kies een lager denkniveau of een ander model en stuur je bericht dan opnieuw.",
   "error.provider.opencodeModelNotServed":
     "De modelaanbieder biedt dit model nu niet aan je account aan. Kies een ander model en stuur je bericht daarna opnieuw.",
+  "error.provider.opencodeToolFormatRefused":
+    "Dit model kan het invoerformaat van een tool uit een van je apps niet lezen, dus deze agent heeft niet geantwoord. Kies een ander model, of zet in Marktplaats, Apps steeds één app uit en stuur je bericht opnieuw. De tool kan ook van een MCP-server in je eigen OpenCode-instellingen komen.",
   "error.provider.opencodeSafetyBlocked":
     "De modelaanbieder heeft dit bericht geblokkeerd vanwege zijn veiligheidsregels. Stuur je verzoek opnieuw met andere woorden. Als hij ook je volgende berichten blokkeert, start dan een nieuwe chat of kies een ander model.",
   "error.provider.opencodeNetwork":
@@ -367,6 +369,8 @@ export const messages = {
   "error.provider.acpRefusedNoReason": "{provider} stopte zonder antwoord. Stuur het bericht opnieuw.",
   "error.provider.channelNoAnswer":
     "{provider} beëindigde de beurt zonder antwoord. Klik in het kanaal op Doorgaan om de taak opnieuw uit te voeren, of op Opnieuw toewijzen om hem aan een ander lid te geven.",
+  "error.provider.channelStepsWithoutAnswer":
+    "{provider} voerde enkele stappen uit, maar gaf geen antwoord. Met Doorgaan kunnen deze stappen worden herhaald.",
   "error.provider.acpProcessStopped": "{provider} stopte voordat het antwoordde. Stuur het bericht opnieuw.",
   "error.provider.acpProcessStoppedWithOutput":
     "{provider} stopte voordat het antwoordde. Stuur het bericht opnieuw. Het schreef: {detail}",
@@ -718,6 +722,18 @@ export const messages = {
   "error.provider.accountsReadOnly":
     "De opgeslagen accounts van aanbieders kunnen niet worden gelezen. Werk OpenBot bij voordat je ze wijzigt.",
   "error.provider.accountSignedOut": "Dit {provider}-account is uitgelogd. Log opnieuw in.",
+  "error.provider.poolSignedOut": "Account 1 van {provider} is uitgelogd. {reason}",
+  "error.provider.poolSignedOutNamed": "Het {provider}-account “{account}” is uitgelogd. {reason}",
+  "error.provider.poolLeftOut":
+    "Alle andere accounts zijn uit de pool gehaald. Log opnieuw in of zet een account terug in de pool bij Serverinstellingen > Aanbieders.",
+  "error.provider.poolLimited":
+    "Alle andere accounts hebben hun gebruikslimiet bereikt. Log opnieuw in bij Serverinstellingen > Aanbieders of stuur het bericht opnieuw nadat een limiet is gereset.",
+  "error.provider.poolLimitedUntil":
+    "Alle andere accounts hebben hun gebruikslimiet bereikt. Log opnieuw in bij Serverinstellingen > Aanbieders of stuur het bericht opnieuw na {time}.",
+  "error.provider.poolLeftOutOrLimited":
+    "De andere accounts zijn uit de pool gehaald of hebben hun gebruikslimiet bereikt. Log opnieuw in of zet een account terug in de pool bij Serverinstellingen > Aanbieders.",
+  "error.provider.poolNoneReady":
+    "Geen ander account in de pool is klaar. Log opnieuw in of controleer de accounts bij Serverinstellingen > Aanbieders.",
   "error.provider.sessionSettingUnavailable":
     "Deze instelling is niet beschikbaar in de huidige sessie van de aanbieder.",
   "error.provider.sessionSettingInvalid": "Deze waarde is niet beschikbaar voor de instelling.",

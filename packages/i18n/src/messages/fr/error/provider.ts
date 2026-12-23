@@ -338,6 +338,8 @@ export const messages = {
     "OpenCode n'a pas pu lire le raisonnement de ce modèle avec cet effort. Sélectionnez un effort plus faible ou un autre modèle, puis renvoyez votre message.",
   "error.provider.opencodeModelNotServed":
     "Le fournisseur du modèle ne propose pas ce modèle à votre compte pour le moment. Choisissez un autre modèle, puis renvoyez votre message.",
+  "error.provider.opencodeToolFormatRefused":
+    "Ce modèle ne peut pas lire le format d’entrée d’un outil de l’une de vos apps, donc cet agent n’a pas répondu. Choisissez un autre modèle, ou désactivez une app à la fois dans Marketplace, Apps, puis renvoyez votre message. L’outil peut aussi venir d’un serveur MCP de vos propres réglages OpenCode.",
   "error.provider.opencodeSafetyBlocked":
     "Le fournisseur du modèle a bloqué ce message à cause de ses règles de sécurité. Renvoyez votre demande avec d'autres mots. S'il bloque aussi vos prochains messages, commencez une nouvelle conversation ou choisissez un autre modèle.",
   "error.provider.opencodeNetwork":
@@ -383,6 +385,8 @@ export const messages = {
   "error.provider.acpRefusedNoReason": "{provider} s’est arrêté sans réponse. Renvoyez le message.",
   "error.provider.channelNoAnswer":
     "{provider} a terminé le tour sans réponse. Dans le canal, cliquez sur Continuer pour relancer la tâche, ou sur Réattribuer pour la confier à un autre membre.",
+  "error.provider.channelStepsWithoutAnswer":
+    "{provider} a effectué quelques étapes, mais n'a pas répondu. Avec Continuer, ces étapes peuvent se répéter.",
   "error.provider.acpProcessStopped": "{provider} s’est arrêté avant de répondre. Renvoyez le message.",
   "error.provider.acpProcessStoppedWithOutput":
     "{provider} s’est arrêté avant de répondre. Renvoyez le message. Il a écrit : {detail}",
@@ -738,6 +742,18 @@ export const messages = {
   "error.provider.accountsReadOnly":
     "Les comptes enregistrés du fournisseur sont illisibles. Mettez à jour OpenBot avant de les modifier.",
   "error.provider.accountSignedOut": "Ce compte {provider} est déconnecté. Reconnectez-vous.",
+  "error.provider.poolSignedOut": "Le compte 1 de {provider} est déconnecté. {reason}",
+  "error.provider.poolSignedOutNamed": "Le compte {provider} « {account} » est déconnecté. {reason}",
+  "error.provider.poolLeftOut":
+    "Tous les autres comptes sont hors du groupe. Reconnectez-vous ou remettez un compte dans le groupe dans Réglages du serveur > Fournisseurs.",
+  "error.provider.poolLimited":
+    "Tous les autres comptes ont atteint leur limite d’utilisation. Reconnectez-vous dans Réglages du serveur > Fournisseurs, ou renvoyez le message après la réinitialisation d’une limite.",
+  "error.provider.poolLimitedUntil":
+    "Tous les autres comptes ont atteint leur limite d’utilisation. Reconnectez-vous dans Réglages du serveur > Fournisseurs, ou renvoyez le message après cette heure : {time}.",
+  "error.provider.poolLeftOutOrLimited":
+    "Les autres comptes sont hors du groupe ou ont atteint leur limite d’utilisation. Reconnectez-vous ou remettez un compte dans le groupe dans Réglages du serveur > Fournisseurs.",
+  "error.provider.poolNoneReady":
+    "Aucun autre compte du groupe n’est prêt. Reconnectez-vous ou vérifiez les comptes dans Réglages du serveur > Fournisseurs.",
   "error.provider.sessionSettingUnavailable":
     "Ce réglage n’est pas disponible dans la session actuelle du fournisseur.",
   "error.provider.sessionSettingInvalid": "Cette valeur n’est pas disponible pour ce réglage.",

@@ -181,6 +181,7 @@ import {
   isSearchTool,
   isTextBeforeWake,
   isToolItem,
+  isToolLoading,
   openBotTool,
   refusedSessionFailure,
   TEXT_BEFORE_WAKE_ITEM_TYPE,
@@ -482,6 +483,7 @@ export interface TurnHooks {
   poolMovesOffAccount(agentId: string): boolean;
   mayContinueOnBackup(agentId: string): boolean;
   channelResultPosted(deliveryId: string): boolean;
+  channelAnswerMissing(deliveryId: string): boolean;
   requeueChannelDelivery(deliveryId: string, continueWork?: boolean, backupWait?: boolean): Effect.Effect<boolean>;
   keepChannelDelivery(
     deliveryId: string,
@@ -627,6 +629,7 @@ interface RunningTurn {
   startedBackgroundWork: boolean;
   narration: string | null;
   lastNote: string | null;
+  workedAfterNote: boolean;
   narrationStepKnown: boolean;
   narrationOpenTools: ReadonlySet<string>;
   openTools: Set<string>;
@@ -715,6 +718,7 @@ export class TurnLifecycle {
   readonly #followUpTurns = new Set<string>();
   readonly #quietChannelTurns = new Set<string>();
   readonly #quietEmptyAnswers = new Set<string>();
+  readonly #unansweredChannelTurns = new Set<string>();
   readonly #heldNoAnswerNotices = new Map<string, HeldNoAnswerNotice>();
   readonly #unshownTraces = new Map<string, ConversationTurnTrace>();
   readonly #searchTurns = new Map<string, true>();
@@ -1071,6 +1075,7 @@ export class TurnLifecycle {
     this.#taskStartTurns.clear();
     this.#quietChannelTurns.clear();
     this.#quietEmptyAnswers.clear();
+    this.#unansweredChannelTurns.clear();
     this.#heldNoAnswerNotices.clear();
     this.#unshownTraces.clear();
     this.#searchTurns.clear();
@@ -1925,12 +1930,9 @@ export class TurnLifecycle {
       return false;
     const snapshot = this.#conversation.ensureSnapshot(agentId, this.#conversation.publicThreadId(agentId, threadId));
     const { messages } = snapshot;
-    if (
-      messages.some(
-        (message) => message.turnId === turnId && (message.id === `${turnId}:plan` || isAgentAnswer(message)),
-      )
-    )
-      return false;
+    if (messages.some((message) => message.turnId === turnId && isAgentAnswer(message))) return false;
+    if (this.#failChannelTurnAfterSteps(agentId, turnId, source, deliveries, messages, running)) return true;
+    if (messages.some((message) => message.id === `${turnId}:plan`)) return false;
     if (
       this.#conversation.channelForThread(snapshot.threadId) === null &&
       deliveries.every(({ channelId }) => channelId === undefined) &&
@@ -2112,6 +2114,59 @@ export class TurnLifecycle {
       this.#conversation.channelForThread(threadId) !== null ||
       deliveries.some(({ channelId }) => channelId !== undefined)
     );
+  }
+
+  #failChannelTurnAfterSteps(
+    agentId: string,
+    turnId: string,
+    source: AgentClient,
+    deliveries: readonly DeliveryContext[],
+    messages: readonly ConversationMessage[],
+    running: RunningTurn,
+  ): boolean {
+    if (
+      !running.workedBesidesReaction ||
+      !NO_ANSWER_CHECKED_PROVIDERS.has(source.provider) ||
+      this.#noUpdateTurns.has(turnId) ||
+      this.#hooks.hasOpenWait(
+        agentId,
+        deliveries.map(({ delivery }) => delivery.id),
+      ) ||
+      messages.some(
+        (message) =>
+          message.turnId === turnId &&
+          message.itemType !== CONVERSATION_PLAN_ITEM_TYPE &&
+          message.itemType !== CONVERSATION_SUBAGENTS_ITEM_TYPE &&
+          (showsOutput(message) ||
+            (message.id === running.lastNote && !running.workedAfterNote && message.text.trim() !== "")),
+      ) ||
+      !deliveries.every(
+        ({ delivery, channelId }) => channelId !== undefined && this.#hooks.channelAnswerMissing(delivery.id),
+      )
+    )
+      return false;
+    logger.info("A channel turn ended with no answer after its steps.", {
+      agentId,
+      turnId,
+      provider: source.provider,
+    });
+    this.#turnErrors.set(
+      turnId,
+      sourceText("error.provider.channelStepsWithoutAnswer", {
+        provider: agentProviderDescriptor(source.provider).displayName,
+      }),
+    );
+    this.#turnCauses.set(turnId, "empty_answer");
+    this.#unansweredChannelTurns.add(turnId);
+    this.#hooks.emitFailure?.({
+      code: "agent_error",
+      agentId,
+      turnId,
+      provider: source.provider,
+      model: this.#hooks.turnModel(agentId, turnId),
+      causeCode: "empty_answer",
+    });
+    return true;
   }
 
   #noteNoAnswerAfterSteps(
@@ -2753,6 +2808,7 @@ export class TurnLifecycle {
           startedBackgroundWork: false,
           narration: null,
           lastNote: null,
+          workedAfterNote: false,
           narrationStepKnown: false,
           narrationOpenTools: new Set(),
           openTools: new Set(),
@@ -2876,11 +2932,16 @@ export class TurnLifecycle {
           ) {
             running.narration = itemId;
             running.lastNote = itemId;
+            running.workedAfterNote = false;
             running.narrationStepKnown = false;
             running.narrationOpenTools = new Set(running.openTools);
           }
-        } else if (running && isRepeatedWork(item) && !keepsNarration(item, notification.method === "item/completed"))
-          running.narration = null;
+        } else if (running && isRepeatedWork(item)) {
+          const completed = notification.method === "item/completed";
+          if (!keepsNarration(item, completed)) running.narration = null;
+          if (!(itemId !== null && running.narrationOpenTools.has(itemId)) && !keepsChannelNote(item, completed))
+            running.workedAfterNote = true;
+        }
         if (running && notification.method === "item/completed" && isTextAnswerItem(item)) running.lastNote = null;
         if (item.type === "contextCompaction") {
           if (running) running.compacted = true;
@@ -4166,7 +4227,8 @@ export class TurnLifecycle {
       yield* this.#images.waitForOperations(threadId, turnId);
       const association = this.#turnAssociations.get(turnId);
       if (association) yield* Deferred.await(association).pipe(Effect.catch(() => Effect.void));
-      const memoryChanges = this.#memories.finishTurn(turnId, status).get(agentId) ?? [];
+      const memoryStatus = this.#unansweredChannelTurns.delete(turnId) ? "completed" : status;
+      const memoryChanges = this.#memories.finishTurn(turnId, memoryStatus).get(agentId) ?? [];
       const workspace = this.#store.get(agentId)?.workspacePath;
       const instructionsChange = yield* this.#instructions.finishTurn(agentId, turnId, workspace);
       const transientRoutine = this.#conversation.isRoutineSession(threadId);
@@ -6375,15 +6437,38 @@ const NARRATION_KEEPING_TOOLS = new Set([
   "react_to_user_message",
 ]);
 
-function keepsNarration(item: DynamicRecord, completed: boolean): boolean {
+const CHANNEL_NOTE_KEEPING_TOOLS = new Set([
+  ...NARRATION_KEEPING_TOOLS,
+  "channel_history",
+  "channel_remember",
+  "channel_forget_memory",
+  "send_message",
+]);
+
+const PLAN_TOOL_NAMES = new Set(["todowrite", "todoread", "taskcreate", "taskupdate", "tasklist", "taskget"]);
+
+function keepsChannelNote(item: DynamicRecord, completed: boolean): boolean {
+  const threadItem = toThreadItem(item);
+  if (threadItem === null) return false;
+  if (isToolLoading(threadItem, openBotTool(threadItem))) return true;
+  if (threadItem.type === "toolCall" && PLAN_TOOL_NAMES.has((getString(threadItem, "name") ?? "").toLowerCase()))
+    return true;
+  return keepsNarration(item, completed, CHANNEL_NOTE_KEEPING_TOOLS);
+}
+
+function keepsNarration(
+  item: DynamicRecord,
+  completed: boolean,
+  tools: ReadonlySet<string> = NARRATION_KEEPING_TOOLS,
+): boolean {
   const threadItem = toThreadItem(item);
   if (threadItem === null) return false;
   const tool = openBotTool(threadItem);
-  if (tool !== null) return NARRATION_KEEPING_TOOLS.has(tool);
+  if (tool !== null) return tools.has(tool);
   if (threadItem.type !== "toolCall" || getString(threadItem, "name") !== "execute") return false;
   if (!completed) return true;
   const calls = codeModeCalls(threadItem);
-  return calls.length > 0 && calls.every((call) => NARRATION_KEEPING_TOOLS.has(codeModeOpenBotTool(call) ?? ""));
+  return calls.length > 0 && calls.every((call) => tools.has(codeModeOpenBotTool(call) ?? ""));
 }
 
 const CHANNEL_RESULT_NAME = /(?:^|[._])channel_result$/u;

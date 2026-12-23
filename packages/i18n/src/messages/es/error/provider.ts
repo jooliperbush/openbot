@@ -328,6 +328,8 @@ export const messages = {
     "OpenCode no pudo leer el razonamiento de este modelo con este esfuerzo. Selecciona un esfuerzo menor u otro modelo y vuelve a enviar tu mensaje.",
   "error.provider.opencodeModelNotServed":
     "El proveedor del modelo no ofrece este modelo a tu cuenta ahora. Elige otro modelo y envía tu mensaje de nuevo.",
+  "error.provider.opencodeToolFormatRefused":
+    "Este modelo no puede leer el formato de entrada de una herramienta de una de tus apps, así que este agente no respondió. Elige otro modelo, o desactiva una app cada vez en Marketplace, Apps, y vuelve a enviar tu mensaje. La herramienta también puede venir de un servidor MCP de tu propia configuración de OpenCode.",
   "error.provider.opencodeSafetyBlocked":
     "El proveedor del modelo bloqueó este mensaje por sus reglas de seguridad. Envía tu solicitud de nuevo con otras palabras. Si también bloquea tus próximos mensajes, inicia un chat nuevo o elige otro modelo.",
   "error.provider.opencodeNetwork":
@@ -372,6 +374,8 @@ export const messages = {
   "error.provider.acpRefusedNoReason": "{provider} se detuvo sin respuesta. Envía el mensaje de nuevo.",
   "error.provider.channelNoAnswer":
     "{provider} terminó el turno sin respuesta. En el canal, haz clic en Continuar para ejecutar la tarea de nuevo, o en Reasignar para dársela a otro miembro.",
+  "error.provider.channelStepsWithoutAnswer":
+    "{provider} hizo algunos pasos, pero no respondió. Con Continuar, estos pasos pueden repetirse.",
   "error.provider.acpProcessStopped": "{provider} se detuvo antes de responder. Envía el mensaje de nuevo.",
   "error.provider.acpProcessStoppedWithOutput":
     "{provider} se detuvo antes de responder. Envía el mensaje de nuevo. Escribió: {detail}",
@@ -725,6 +729,18 @@ export const messages = {
   "error.provider.accountsReadOnly":
     "No se pueden leer las cuentas guardadas del proveedor. Actualiza OpenBot antes de cambiarlas.",
   "error.provider.accountSignedOut": "Se cerró la sesión de esta cuenta de {provider}. Inicia sesión de nuevo.",
+  "error.provider.poolSignedOut": "La cuenta 1 de {provider} no tiene la sesión iniciada. {reason}",
+  "error.provider.poolSignedOutNamed": "La cuenta de {provider} «{account}» no tiene la sesión iniciada. {reason}",
+  "error.provider.poolLeftOut":
+    "Todas las demás cuentas están fuera del grupo. Vuelve a iniciar sesión o devuelve una cuenta al grupo en Ajustes del servidor > Proveedores.",
+  "error.provider.poolLimited":
+    "Todas las demás cuentas alcanzaron su límite de uso. Vuelve a iniciar sesión en Ajustes del servidor > Proveedores o envía el mensaje de nuevo cuando se restablezca un límite.",
+  "error.provider.poolLimitedUntil":
+    "Todas las demás cuentas alcanzaron su límite de uso. Vuelve a iniciar sesión en Ajustes del servidor > Proveedores o envía el mensaje de nuevo después de esta hora: {time}.",
+  "error.provider.poolLeftOutOrLimited":
+    "Las demás cuentas están fuera del grupo o alcanzaron su límite de uso. Vuelve a iniciar sesión o devuelve una cuenta al grupo en Ajustes del servidor > Proveedores.",
+  "error.provider.poolNoneReady":
+    "No hay otra cuenta lista en el grupo. Vuelve a iniciar sesión o revisa las cuentas en Ajustes del servidor > Proveedores.",
   "error.provider.sessionSettingUnavailable": "Este ajuste no está disponible en la sesión actual del proveedor.",
   "error.provider.sessionSettingInvalid": "Este valor no está disponible para el ajuste.",
   "error.provider.sessionSettingsBusy": "Espera a que termine el turno actual antes de cambiar un ajuste de la sesión.",

@@ -332,6 +332,8 @@ export const messages = {
     "OpenCode konnte das Denken dieses Modells bei diesem Aufwand nicht lesen. Wähle einen geringeren Aufwand oder ein anderes Modell und sende deine Nachricht dann erneut.",
   "error.provider.opencodeModelNotServed":
     "Der Modellanbieter stellt dieses Modell deinem Konto gerade nicht bereit. Wähle ein anderes Modell und sende deine Nachricht dann erneut.",
+  "error.provider.opencodeToolFormatRefused":
+    "Dieses Modell kann das Eingabeformat eines Tools aus einer deiner Apps nicht lesen, daher hat dieser Agent nicht geantwortet. Wähle ein anderes Modell oder schalte unter Marktplatz, Apps jeweils eine App aus und sende deine Nachricht erneut. Das Tool kann auch von einem MCP-Server in deinen eigenen OpenCode-Einstellungen stammen.",
   "error.provider.opencodeSafetyBlocked":
     "Der Modellanbieter hat diese Nachricht wegen seiner Sicherheitsregeln blockiert. Sende deine Anfrage erneut mit anderen Worten. Wenn er auch deine nächsten Nachrichten blockiert, starte einen neuen Chat oder wähle ein anderes Modell.",
   "error.provider.opencodeNetwork":
@@ -377,6 +379,8 @@ export const messages = {
   "error.provider.acpRefusedNoReason": "{provider} hat ohne Antwort aufgehört. Sende die Nachricht erneut.",
   "error.provider.channelNoAnswer":
     "{provider} hat den Durchlauf ohne Antwort beendet. Klicke im Kanal auf „Weiter“, um die Aufgabe erneut auszuführen, oder auf „Neu zuweisen“, um sie einem anderen Mitglied zu geben.",
+  "error.provider.channelStepsWithoutAnswer":
+    "{provider} hat einige Schritte ausgeführt, aber nicht geantwortet. „Weiter“ kann diese Schritte wiederholen.",
   "error.provider.acpProcessStopped": "{provider} wurde vor der Antwort beendet. Sende die Nachricht erneut.",
   "error.provider.acpProcessStoppedWithOutput":
     "{provider} wurde vor der Antwort beendet. Sende die Nachricht erneut. Ausgabe: {detail}",
@@ -739,6 +743,18 @@ export const messages = {
   "error.provider.accountsReadOnly":
     "Die gespeicherten Anbieterkonten können nicht gelesen werden. Aktualisiere OpenBot, bevor du sie änderst.",
   "error.provider.accountSignedOut": "Dieses {provider}-Konto ist abgemeldet. Melde dich erneut an.",
+  "error.provider.poolSignedOut": "Konto 1 von {provider} ist abgemeldet. {reason}",
+  "error.provider.poolSignedOutNamed": "Das {provider}-Konto „{account}“ ist abgemeldet. {reason}",
+  "error.provider.poolLeftOut":
+    "Alle anderen Konten sind aus dem Pool genommen. Melde dich unter Servereinstellungen > Anbieter erneut an oder nimm dort ein Konto zurück in den Pool.",
+  "error.provider.poolLimited":
+    "Alle anderen Konten haben ihr Nutzungslimit erreicht. Melde dich unter Servereinstellungen > Anbieter erneut an oder sende die Nachricht nach dem Zurücksetzen eines Limits noch einmal.",
+  "error.provider.poolLimitedUntil":
+    "Alle anderen Konten haben ihr Nutzungslimit erreicht. Melde dich unter Servereinstellungen > Anbieter erneut an oder sende die Nachricht nach diesem Zeitpunkt noch einmal: {time}.",
+  "error.provider.poolLeftOutOrLimited":
+    "Die anderen Konten sind aus dem Pool genommen oder haben ihr Nutzungslimit erreicht. Melde dich unter Servereinstellungen > Anbieter erneut an oder nimm dort ein Konto zurück in den Pool.",
+  "error.provider.poolNoneReady":
+    "Kein anderes Konto im Pool ist bereit. Melde dich unter Servereinstellungen > Anbieter erneut an oder prüfe dort die Konten.",
   "error.provider.sessionSettingUnavailable": "Diese Einstellung ist in der aktuellen Anbietersitzung nicht verfügbar.",
   "error.provider.sessionSettingInvalid": "Dieser Wert ist für die Einstellung nicht verfügbar.",
   "error.provider.sessionSettingsBusy":

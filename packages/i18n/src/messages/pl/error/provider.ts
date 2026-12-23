@@ -317,6 +317,8 @@ export const messages = {
     "OpenCode nie mógł odczytać rozumowania tego modelu przy tym poziomie wysiłku. Wybierz niższy wysiłek lub inny model, a potem wyślij wiadomość ponownie.",
   "error.provider.opencodeModelNotServed":
     "Dostawca modelu nie udostępnia teraz tego modelu Twojemu kontu. Wybierz inny model, a następnie wyślij wiadomość ponownie.",
+  "error.provider.opencodeToolFormatRefused":
+    "Ten model nie może odczytać formatu danych wejściowych narzędzia z jednej z Twoich aplikacji, więc ten agent nie odpowiedział. Wybierz inny model albo wyłączaj po jednej aplikacji w Marketplace, Aplikacje i wyślij wiadomość ponownie. Narzędzie może też pochodzić z serwera MCP w Twoich własnych ustawieniach OpenCode.",
   "error.provider.opencodeSafetyBlocked":
     "Dostawca modelu zablokował tę wiadomość z powodu swoich zasad bezpieczeństwa. Wyślij prośbę ponownie innymi słowami. Jeśli zablokuje też kolejne wiadomości, rozpocznij nowy czat lub wybierz inny model.",
   "error.provider.opencodeNetwork":
@@ -361,6 +363,8 @@ export const messages = {
   "error.provider.acpRefusedNoReason": "{provider} zatrzymał się bez odpowiedzi. Wyślij wiadomość ponownie.",
   "error.provider.channelNoAnswer":
     "{provider} zakończył turę bez odpowiedzi. Na kanale kliknij Dalej, aby uruchomić zadanie ponownie, albo Przekaż, aby dać je innemu członkowi.",
+  "error.provider.channelStepsWithoutAnswer":
+    "{provider} wykonał kilka kroków, ale nie odpowiedział. Kliknięcie Dalej może powtórzyć te kroki.",
   "error.provider.acpProcessStopped": "{provider} zatrzymał się przed odpowiedzią. Wyślij wiadomość ponownie.",
   "error.provider.acpProcessStoppedWithOutput":
     "{provider} zatrzymał się przed odpowiedzią. Wyślij wiadomość ponownie. Napisał: {detail}",
@@ -711,6 +715,18 @@ export const messages = {
   "error.provider.accountsReadOnly":
     "Nie można odczytać zapisanych kont dostawców. Zaktualizuj OpenBot, zanim je zmienisz.",
   "error.provider.accountSignedOut": "To konto {provider} jest wylogowane. Zaloguj się ponownie.",
+  "error.provider.poolSignedOut": "Konto 1 {provider} jest wylogowane. {reason}",
+  "error.provider.poolSignedOutNamed": "Konto {provider} „{account}” jest wylogowane. {reason}",
+  "error.provider.poolLeftOut":
+    "Wszystkie inne konta są poza pulą. Zaloguj się ponownie lub przywróć konto do puli: Ustawienia serwera > Dostawcy.",
+  "error.provider.poolLimited":
+    "Wszystkie inne konta osiągnęły limit użycia. Zaloguj się ponownie (Ustawienia serwera > Dostawcy) lub wyślij wiadomość jeszcze raz po odnowieniu limitu.",
+  "error.provider.poolLimitedUntil":
+    "Wszystkie inne konta osiągnęły limit użycia. Zaloguj się ponownie (Ustawienia serwera > Dostawcy) lub wyślij wiadomość jeszcze raz po tym czasie: {time}.",
+  "error.provider.poolLeftOutOrLimited":
+    "Inne konta są poza pulą lub osiągnęły limit użycia. Zaloguj się ponownie lub przywróć konto do puli: Ustawienia serwera > Dostawcy.",
+  "error.provider.poolNoneReady":
+    "Żadne inne konto w puli nie jest gotowe. Zaloguj się ponownie lub sprawdź konta: Ustawienia serwera > Dostawcy.",
   "error.provider.sessionSettingUnavailable": "To ustawienie nie jest dostępne w bieżącej sesji dostawcy.",
   "error.provider.sessionSettingInvalid": "Ta wartość nie jest dostępna dla tego ustawienia.",
   "error.provider.sessionSettingsBusy": "Zaczekaj na zakończenie bieżącej tury, zanim zmienisz ustawienie sesji.",

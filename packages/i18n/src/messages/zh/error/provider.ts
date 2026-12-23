@@ -282,6 +282,8 @@ export const messages = {
   "error.provider.opencodeReasoningOverlap":
     "OpenCode 无法在此推理强度下读取该模型的推理内容。请选择更低的推理强度或其他模型，然后重新发送消息。",
   "error.provider.opencodeModelNotServed": "模型服务商目前不向你的账号提供此模型。请选择其他模型，然后重新发送消息。",
+  "error.provider.opencodeToolFormatRefused":
+    "此模型无法读取你某个应用中一个工具的输入格式，因此此智能体没有回答。请选择其他模型，或在“市场”的“应用”中一次关闭一个应用，然后重新发送消息。该工具也可能来自你自己的 OpenCode 设置中的 MCP 服务器。",
   "error.provider.opencodeSafetyBlocked":
     "模型服务商因其安全规则拦截了此消息。请换一种说法重新发送你的请求。如果后续消息也被拦截，请开始新的聊天或选择其他模型。",
   "error.provider.opencodeNetwork":
@@ -320,6 +322,8 @@ export const messages = {
   "error.provider.acpRefusedNoReason": "{provider} 已停止，没有给出回答。请重新发送消息。",
   "error.provider.channelNoAnswer":
     "{provider} 结束本轮对话时没有给出回答。请在频道中点击“继续”再次运行任务，或点击“重新分配”将它交给其他成员。",
+  "error.provider.channelStepsWithoutAnswer":
+    "{provider} 执行了一些步骤，但没有给出回答。点击“继续”可能会重复这些步骤。",
   "error.provider.acpProcessStopped": "{provider} 在回答前停止了。请重新发送消息。",
   "error.provider.acpProcessStoppedWithOutput": "{provider} 在回答前停止了。请重新发送消息。它输出了：{detail}",
   "error.provider.lowMemoryStopped":
@@ -633,6 +637,16 @@ export const messages = {
   "error.provider.accountInUse": "使用此账户的助手正在工作。请在该助手停止后重试。",
   "error.provider.accountsReadOnly": "无法读取已保存的服务商账户。请先更新 OpenBot，再更改它们。",
   "error.provider.accountSignedOut": "此 {provider} 账户已登出。请重新登录。",
+  "error.provider.poolSignedOut": "{provider} 的账户 1 已登出。{reason}",
+  "error.provider.poolSignedOutNamed": "{provider} 账户“{account}”已登出。{reason}",
+  "error.provider.poolLeftOut": "其他账户都已移出账号池。请在“服务器选项 > 提供商”中再次登录，或将一个账户放回账号池。",
+  "error.provider.poolLimited":
+    "其他账户都已达到使用上限。请在“服务器选项 > 提供商”中再次登录，或在上限重置后重新发送消息。",
+  "error.provider.poolLimitedUntil":
+    "其他账户都已达到使用上限。请在“服务器选项 > 提供商”中再次登录，或在 {time} 之后重新发送消息。",
+  "error.provider.poolLeftOutOrLimited":
+    "其他账户已移出账号池或已达到使用上限。请在“服务器选项 > 提供商”中再次登录，或将一个账户放回账号池。",
+  "error.provider.poolNoneReady": "账号池中没有其他可用的账户。请在“服务器选项 > 提供商”中再次登录，或检查这些账户。",
   "error.provider.sessionSettingUnavailable": "当前服务商会话中无法使用此设置。",
   "error.provider.sessionSettingInvalid": "此设置不能使用这个值。",
   "error.provider.sessionSettingsBusy": "请等当前轮次结束后，再更改会话设置。",

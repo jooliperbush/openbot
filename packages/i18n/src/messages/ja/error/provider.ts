@@ -331,6 +331,8 @@ export const messages = {
     "OpenCode はこの推論の強さでこのモデルの推論を読み取れませんでした。推論の強さを下げるか別のモデルを選んでから、メッセージをもう一度送信してください。",
   "error.provider.opencodeModelNotServed":
     "モデルのプロバイダーは現在、このモデルをあなたのアカウントに提供していません。別のモデルを選んでから、メッセージをもう一度送信してください。",
+  "error.provider.opencodeToolFormatRefused":
+    "このモデルがいずれかのアプリのツールの入力形式を読み取れないため、このエージェントは回答しませんでした。別のモデルを選ぶか、マーケットプレイスの［アプリ］でアプリを 1 つずつオフにして、メッセージをもう一度送信してください。ツールは、ご自身の OpenCode 設定にある MCP サーバーのものである可能性もあります。",
   "error.provider.opencodeSafetyBlocked":
     "モデルのプロバイダーが安全ルールによりこのメッセージをブロックしました。別の言葉でもう一度リクエストを送ってください。次のメッセージもブロックされる場合は、新しいチャットを始めるか、別のモデルを選んでください。",
   "error.provider.opencodeNetwork":
@@ -376,6 +378,8 @@ export const messages = {
   "error.provider.acpRefusedNoReason": "{provider} は回答せずに停止しました。メッセージをもう一度送信してください。",
   "error.provider.channelNoAnswer":
     "{provider} が回答なしでターンを終了しました。チャンネルで「続行」をクリックするとタスクをもう一度実行し、「再割り当て」をクリックすると別のメンバーに渡します。",
+  "error.provider.channelStepsWithoutAnswer":
+    "{provider} はいくつかのステップを実行しましたが、回答しませんでした。「続行」をクリックすると、これらのステップが繰り返されることがあります。",
   "error.provider.acpProcessStopped": "{provider} が回答する前に停止しました。メッセージをもう一度送信してください。",
   "error.provider.acpProcessStoppedWithOutput":
     "{provider} が回答する前に停止しました。メッセージをもう一度送信してください。出力: {detail}",
@@ -738,6 +742,18 @@ export const messages = {
     "保存されたプロバイダーのアカウントを読み取れません。変更する前に OpenBot を更新してください。",
   "error.provider.accountSignedOut":
     "この {provider} アカウントはサインアウトしています。もう一度サインインしてください。",
+  "error.provider.poolSignedOut": "{provider} のアカウント 1 はサインアウトしています。{reason}",
+  "error.provider.poolSignedOutNamed": "{provider} アカウント「{account}」はサインアウトしています。{reason}",
+  "error.provider.poolLeftOut":
+    "ほかのアカウントはすべてプールから外れています。「サーバーの設定 > プロバイダー」でもう一度サインインするか、アカウントをプールに戻してください。",
+  "error.provider.poolLimited":
+    "ほかのアカウントはすべて使用量の上限に達しています。「サーバーの設定 > プロバイダー」でもう一度サインインするか、上限のリセット後にメッセージを送り直してください。",
+  "error.provider.poolLimitedUntil":
+    "ほかのアカウントはすべて使用量の上限に達しています。「サーバーの設定 > プロバイダー」でもう一度サインインするか、{time} 以降にメッセージを送り直してください。",
+  "error.provider.poolLeftOutOrLimited":
+    "ほかのアカウントはプールから外れているか、使用量の上限に達しています。「サーバーの設定 > プロバイダー」でもう一度サインインするか、アカウントをプールに戻してください。",
+  "error.provider.poolNoneReady":
+    "プールに使用できるほかのアカウントがありません。「サーバーの設定 > プロバイダー」でもう一度サインインするか、アカウントを確認してください。",
   "error.provider.sessionSettingUnavailable": "この設定は現在のプロバイダーセッションでは利用できません。",
   "error.provider.sessionSettingInvalid": "この値はこの設定では利用できません。",
   "error.provider.sessionSettingsBusy": "セッションの設定を変更する前に、現在のターンが終わるまでお待ちください。",
