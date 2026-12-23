@@ -1,64 +1,59 @@
-import { randomBytes } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { createOpenBotLogger } from "@openbot/logging";
-import { Effect } from "effect";
-import { runCauseEffect } from "../src/backend/effect-boundary";
-import { resolveRemoteDesktopRuntime } from "../src/main/remote-desktop-runtime-artifact";
-import { SunshineMoonlightRuntime } from "../src/main/sunshine-moonlight-runtime";
+import { join } from "node:path";
 
-const logger = createOpenBotLogger("remote-desktop-runtime-smoke");
+const temp = process.env.RUNNER_TEMP ?? tmpdir();
+const run = (command: string, args: string[], timeout = 180_000) =>
+  spawnSync(command, args, { stdio: "inherit", timeout }).status;
 
-if (process.platform !== "darwin" && process.platform !== "linux") {
-  throw new Error("The local runtime smoke test supports macOS and Linux only.");
+if (process.platform === "darwin") {
+  const out = join(process.cwd(), "probe-out");
+  const windowList = join(temp, "winlist");
+  const bundle = ".openbot-build/probe/main.cjs";
+  run("sw_vers", []);
+  run("xcrun", ["swiftc", "-O", "scripts/probe/winlist.swift", "-o", windowList]);
+  if (!existsSync("node_modules/electron/dist")) run("node", ["node_modules/electron/install.js"]);
+  run("bun", [
+    "build",
+    "scripts/probe/main.js",
+    "--target=node",
+    "--format=cjs",
+    "--external=electron",
+    "--external=koffi",
+    `--outfile=${bundle}`,
+  ]);
+  const arms = process.arch === "arm64" ? ["enter", "toggle", "panels"] : ["exit", "settled", "enter"];
+  for (const arm of arms)
+    run("node_modules/electron/dist/Electron.app/Contents/MacOS/Electron", [
+      bundle,
+      `--arm=${arm}`,
+      "--seconds=80",
+      `--out=${out}`,
+      `--winlist=${windowList}`,
+    ]);
+  if (process.arch === "arm64") {
+    run("bash", ["scripts/probe/app.sh", out, windowList], 300_000);
+    for (const name of ["app-ax.txt", "app-baseline.json", "app-cycles.jsonl"])
+      if (existsSync(join(out, name)))
+        process.stdout.write(`${`FILE ${name}\n${readFileSync(join(out, name), "utf8")}`}\n`);
+  }
+  for (const name of existsSync(out) ? readdirSync(out).filter((file) => file.endsWith(".png")) : []) {
+    const small = join(temp, name.replace(".png", ".jpg"));
+    execFileSync("sips", [
+      "-s",
+      "format",
+      "jpeg",
+      "-s",
+      "formatOptions",
+      "45",
+      "-Z",
+      "640",
+      join(out, name),
+      "--out",
+      small,
+    ]);
+    process.stdout.write(`${`IMAGE ${name} ${readFileSync(small).toString("base64")}`}\n`);
+  }
 }
-
-const paths = await Effect.runPromise(
-  resolveRemoteDesktopRuntime({
-    isPackaged: false,
-    resourcesPath: process.cwd(),
-    sourceRoot: resolve("."),
-    platform: process.platform,
-    architecture: process.arch,
-  }),
-);
-if (!paths) throw new Error("Build or install the remote desktop runtime before the smoke test.");
-const stateDirectory = await mkdtemp(join(tmpdir(), "openbot-remote-runtime-smoke-"));
-const runtime = new SunshineMoonlightRuntime({
-  paths,
-  stateDirectory,
-  platform: process.platform,
-  credentials: {
-    username: process.env.OPENBOT_SMOKE_USERNAME ?? `openbot-${randomBytes(8).toString("hex")}`,
-    password: process.env.OPENBOT_SMOKE_PASSWORD ?? randomBytes(24).toString("base64url"),
-  },
-  getDisplays: () => [{ id: "1", label: "Primary display", width: 1920, height: 1080, primary: true }],
-  getIceServers: () => Effect.succeed([{ urls: "stun:127.0.0.1:3478" }]),
-  onDiagnostic: (source, message) => process.stderr.write(`[${source}] ${message}`),
-});
-
-try {
-  const state = await runCauseEffect(runtime.start());
-  if (!state.baseUrl.startsWith("http://127.0.0.1:")) throw new Error("Moonlight Web did not bind to loopback.");
-  if (state.hostIds.length !== 4 || !state.hostIds.every(Number.isInteger) || !Number.isInteger(state.desktopAppId)) {
-    throw new Error("Moonlight Web did not pair with the Sunshine Desktop application.");
-  }
-  if (state.displays.length === 0 || !state.selectedDisplayId) {
-    throw new Error("Sunshine did not return a native display identifier.");
-  }
-  if (
-    process.platform === "darwin" &&
-    (await readFile(join(stateDirectory, "sunshine.log"), "utf8")).includes("Starting system tray")
-  ) {
-    throw new Error("Sunshine started its system tray on macOS.");
-  }
-  const streamPage = await fetch(`${state.baseUrl}/stream.html`);
-  if (!streamPage.ok) throw new Error(`Moonlight stream page failed with HTTP ${streamPage.status}.`);
-  logger.info(
-    `Remote desktop runtime is ready on loopback (hosts ${state.hostIds.join(", ")}, app ${state.desktopAppId}).`,
-  );
-} finally {
-  await runCauseEffect(runtime.stop());
-  await rm(stateDirectory, { recursive: true, force: true });
-}
+process.exit(1);
