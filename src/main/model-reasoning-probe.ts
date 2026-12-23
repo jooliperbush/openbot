@@ -1,4 +1,3 @@
-import type { CustomProviderReasoningEffort } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { Effect, Schema } from "effect";
 import { readLimitedBody } from "../backend/limited-body";
@@ -75,15 +74,11 @@ const ollamaEfforts = Effect.fn("ModelReasoningProbe.ollamaEfforts")(function* (
   return new Map(found.flat());
 });
 
-function noneLast(efforts: readonly CustomProviderReasoningEffort[]): CustomProviderReasoningEffort[] {
-  return [...efforts.filter((effort) => effort !== "none"), ...efforts.filter((effort) => effort === "none")];
-}
-
 const listedEfforts = Effect.fn("ModelReasoningProbe.listedEfforts")(function* (
   target: Parameters<ReasoningProbe>[0],
   models: readonly string[],
 ): Effect.fn.Return<EndpointEfforts | null, ReasoningUnknown> {
-  const listed = yield* probeModels(target, REASONING_PROBE_TIMEOUT_MS).pipe(
+  const listed = yield* probeModels(target, REASONING_PROBE_TIMEOUT_MS, new Set(models)).pipe(
     Effect.mapError(
       (error) =>
         new ReasoningUnknown({
@@ -93,18 +88,26 @@ const listedEfforts = Effect.fn("ModelReasoningProbe.listedEfforts")(function* (
   );
   const efforts = new Map(
     listed.flatMap(({ id, reasoningEfforts }) =>
-      reasoningEfforts && models.includes(id) ? [[id, noneLast(reasoningEfforts)] as const] : [],
+      reasoningEfforts ? [[id, reasoningEfforts.filter((effort) => effort !== "none")] as const] : [],
     ),
   );
   return efforts.size > 0 ? efforts : null;
 });
 
-const probeEndpointEfforts: ReasoningProbe = Effect.fn("ModelReasoningProbe.probe")(function* (target, models) {
-  const root = ollamaRoot(target.baseUrl);
+function requestHeaders(target: Parameters<ReasoningProbe>[0]): Headers {
   const headers = new Headers({ Accept: "application/json", "Content-Type": "application/json" });
   for (const header of target.headers) headers.set(header.name, header.value);
   if (target.apiKey) headers.set("Authorization", `Bearer ${target.apiKey}`);
+  return headers;
+}
+
+const probeEndpointEfforts: ReasoningProbe = Effect.fn("ModelReasoningProbe.probe")(function* (target, models) {
+  const root = ollamaRoot(target.baseUrl);
   return yield* Effect.gen(function* () {
+    const headers = yield* Effect.try({
+      try: () => requestHeaders(target),
+      catch: () => new ReasoningUnknown({ unreachable: false }),
+    });
     const ollama =
       root === null
         ? null

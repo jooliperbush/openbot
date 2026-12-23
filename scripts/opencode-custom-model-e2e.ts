@@ -236,6 +236,7 @@ const server = createServer((request: IncomingMessage, response: ServerResponse)
       response.end(
         JSON.stringify({
           data: [
+            ...Array.from({ length: 300 }, (_, index) => ({ id: `other-model-${index}` })),
             { id: LISTED_MODEL, reasoning_efforts: LISTED_EFFORTS },
             { id: NONE_FIRST_MODEL, reasoning_efforts: ["none", "low", "high"] },
             { id: UNLISTED_MODEL },
@@ -683,13 +684,15 @@ try {
   );
   await stopClients([beforeList]);
 
+  const brokenKey = createModelReasoningSupport(() => [{ ...gateway, apiKey: "sk-\u2026" }]);
+  assert.deepEqual(await Effect.runPromise(brokenKey.refresh()), { changed: false, unreachable: false });
   assert.deepEqual(await Effect.runPromise(gatewayReasoning.refresh()), { changed: true, unreachable: false });
   assert.deepEqual(await Effect.runPromise(gatewayReasoning.refresh()), { changed: false, unreachable: false });
   const afterList = startGateway();
   report.effortsAfterList = await gatewayEfforts(afterList);
   assert.deepEqual(report.effortsAfterList, {
     [LISTED_MODEL]: { default: "low", efforts: LISTED_EFFORTS },
-    [NONE_FIRST_MODEL]: { default: "low", efforts: ["low", "high", "none"] },
+    [NONE_FIRST_MODEL]: { default: "low", efforts: ["low", "high"] },
     [UNLISTED_MODEL]: usual,
     [CHOSEN_MODEL]: chosen,
   });
